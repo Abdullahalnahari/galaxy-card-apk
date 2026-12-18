@@ -1,0 +1,44 @@
+import state from '../../core/state.js';
+
+export function renderSidebar() {
+  const router = state.get('router') || {};
+  const btnCls = 'nav-item w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm transition text-right hover:bg-white/5 text-slate-400';
+
+  return '<div id="sidebar-overlay" class="fixed inset-0 bg-black/50 z-40 hidden lg:hidden transition-opacity"></div>' +
+    '<aside id="sidebar" class="fixed lg:sticky top-0 right-0 h-screen w-72 glass-card-strong border-l border-white/10 p-5 flex flex-col justify-between z-50 transform translate-x-full lg:translate-x-0 transition-transform duration-300 overflow-y-auto custom-scrollbar">' +
+      '<div>' +
+        '<div class="flex items-center justify-between mb-5">' +
+          '<div class="flex items-center gap-3"><div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-500/30 to-purple-500/30 border border-white/20 flex items-center justify-center"><i data-lucide="sparkles" class="w-5 h-5 text-blue-400"></i></div>' +
+          '<div><h1 class="font-bold text-sm gemini-text" dir="ltr">Galaxy Card</h1><p class="text-[11px] text-slate-400">v2.3 Security & CoA</p></div></div>' +
+          '<button id="close-sidebar" class="lg:hidden p-1.5 rounded-lg hover:bg-white/10"><i data-lucide="x" class="w-5 h-5"></i></button>' +
+        '</div>' +
+
+        '<div class="p-3.5 rounded-2xl glass-input mb-5 border border-emerald-500/20">' +
+          '<div class="flex items-center justify-between mb-1"><span class="text-xs font-semibold text-emerald-400 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> متصل</span></div>' +
+          '<div class="font-bold text-sm truncate">' + (router.name || 'Main Router') + '</div>' +
+          '<div class="text-xs mt-0.5 font-mono text-slate-400" dir="ltr">' + (router.host || '172.16.0.1') + ':' + (router.port || 8728) + '</div>' +
+        '</div>' +
+
+        '<nav class="space-y-1 mb-4" id="sidebar-nav">' +
+          '<div class="px-3 pt-1 pb-1 text-[10px] font-bold text-slate-500">المراقبة والنظام</div>' +
+          '<button data-tab="overview" class="nav-item w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm transition text-right active bg-blue-500/10 text-blue-300 border border-blue-400/20"><i data-lucide="layout-dashboard" class="w-4 h-4"></i> نظرة عامة</button>' +
+          '<button data-tab="system" class="' + btnCls + '"><i data-lucide="cpu" class="w-4 h-4"></i> تفاصيل النظام</button>' +
+          '<button data-tab="interfaces" class="' + btnCls + '"><i data-lucide="network" class="w-4 h-4"></i> المنافذ والترافيك</button>' +
+          '<button data-tab="security" class="nav-item w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm transition text-right hover:bg-amber-500/10 text-amber-300"><i data-lucide="shield-alert" class="w-4 h-4"></i> مراقبة الشبكة والأمان</button>' +
+          '<button data-tab="logs" class="' + btnCls + '"><i data-lucide="scroll-text" class="w-4 h-4"></i> سجل النظام</button>' +
+
+          '<div class="px-3 pt-3 pb-1 text-[10px] font-bold text-cyan-400/80">الأنظمة الرئيسية</div>' +
+          '<button data-tab="userman" class="nav-item w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm transition text-right hover:bg-cyan-500/10 text-cyan-300"><i data-lucide="shield-check" class="w-4 h-4"></i> قسم اليوزر منجر</button>' +
+          '<button data-tab="hotspot" class="nav-item w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm transition text-right hover:bg-purple-500/10 text-purple-300"><i data-lucide="wifi" class="w-4 h-4"></i> قسم الهوتسبوت</button>' +
+
+          '<div class="px-3 pt-3 pb-1 text-[10px] font-bold text-slate-500">التصميم والمبيعات والأرشيف</div>' +
+          '<button data-tab="designer" class="' + btnCls + '"><i data-lucide="palette" class="w-4 h-4"></i> مصمم الكروت</button>' +
+          '<button data-tab="sales" class="' + btnCls + '"><i data-lucide="store" class="w-4 h-4"></i> المبيعات والموزعين</button>' +
+          '<button data-tab="vouchers" class="' + btnCls + '"><i data-lucide="clipboard-list" class="w-4 h-4"></i> تقرير الكروت</button>' +
+          '<button data-tab="saved" class="' + btnCls + '"><i data-lucide="archive" class="w-4 h-4"></i> الأرشيف المحفوظ</button>' +
+          '<button data-tab="backup" class="' + btnCls + '"><i data-lucide="database-backup" class="w-4 h-4"></i> النسخ الاحتياطي</button>' +
+        '</nav>' +
+      '</div>' +
+      '<div class="pt-4 border-t border-white/10"><button id="btn-disconnect" class="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 transition"><i data-lucide="log-out" class="w-4 h-4"></i> قطع الاتصال</button></div>' +
+    '</aside>';
+}
