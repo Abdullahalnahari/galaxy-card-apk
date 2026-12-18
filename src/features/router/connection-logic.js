@@ -41,7 +41,7 @@ export async function testConnection(cfg, log = () => {}) {
     }
     log(`✓ Connected to "${data.identity}" in ${data.latency} ms`, 'ok');
     log(`✓ RouterOS API Ready`, 'ok');
-    return { ok: true, latency: data.latency, identity: data.identity };
+    return { ok: true, latency: data.latency, identity: data.identity, serial: data.serial || data.rbSerial || data.softwareId || '' };
   } catch (err) {
     const reason = err.message || 'فشل الاتصال بجسر API';
     log(`✗ ${reason}`, 'err');

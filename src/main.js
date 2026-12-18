@@ -1,13 +1,11 @@
 import './style.css';
 import { APP } from './config/constants.js';
 import state from './core/state.js';
-import { getDeviceId, getSecret, removeSecret } from './core/storage.js';
-import { toastWarning } from './ui/toast.js';
+import { getDeviceId } from './core/storage.js';
 import { renderSplash } from './ui/splash.js';
 import { renderAuthScreen } from './features/auth/auth-screen.js';
 import { renderRouterScreen } from './features/router/router-screen.js';
 import { renderDashboardScreen } from './features/dashboard/dashboard-screen.js';
-import { validateKey } from './features/auth/license.js';
 
 console.log(`%c🚀 ${APP.NAME} v${APP.VERSION}`, 'color:#60a5fa;font-size:16px;font-weight:bold;');
 
@@ -17,11 +15,11 @@ async function renderStage() {
   const stage = state.get('bootStage');
 
   switch (stage) {
-    case 'auth':
-      renderAuthScreen(app);
-      break;
     case 'router':
       await renderRouterScreen(app);
+      break;
+    case 'auth':
+      renderAuthScreen(app);
       break;
     case 'dashboard':
       renderDashboardScreen(app);
@@ -45,31 +43,8 @@ async function boot() {
 
   await renderSplash(app);
 
-  const saved = await getSecret('license_record');
-  if (saved) {
-    const check = validateKey(saved.key, {
-      deviceId: saved.deviceId,
-      serial: saved.mikrotikSerial,
-    });
-    if (check.valid) {
-      console.log('%c✅ ترخيص محفوظ صالح', 'color:#34d399');
-      state.patch({
-        license: {
-          active: true,
-          deviceId: saved.deviceId,
-          mikrotikSerial: saved.mikrotikSerial,
-          plan: saved.plan,
-          expiresAt: check.expiresAt,
-        },
-      });
-      state.set('bootStage', 'router');
-      return;
-    }
-    removeSecret('license_record');
-    toastWarning('انتهت الصلاحية');
-  }
-
-  state.set('bootStage', 'auth');
+  // الدخول أولاً للاتصال بالميكروتك، ثم التحقق من التفعيل بناءً على سيريال الراوتر
+  state.set('bootStage', 'router');
 }
 
 boot().catch((err) => {

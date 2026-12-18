@@ -1,5 +1,6 @@
 import state from '../../core/state.js';
 import { setSecret, getSecret } from '../../core/storage.js';
+import { validateKey } from '../auth/license.js';
 import { toastSuccess, toastError, toastInfo } from '../../ui/toast.js';
 import { testConnection } from './connection-logic.js';
 
@@ -27,7 +28,7 @@ export async function renderRouterScreen(app) {
           <div>
             <h3 class="text-2xl font-bold mb-3">الاتصال بسيرفر مايكروتك</h3>
             <div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-400/25 text-xs mb-5 text-right">
-              <span class="text-emerald-400">🔌</span> <strong class="text-emerald-300">اتصال مباشر (API):</strong> يتم حفظ بيانات الراوتر بأمان ومشاركتها مع كافة الشاشات.
+              <span class="text-emerald-400">🔌</span> <strong class="text-emerald-300">اتصال مباشر (API):</strong> يتم حفظ بيانات الراوتر بأمان ومشاركتها مع كافة الشاشات. بعد الاتصال يتم التحقق من ترخيص الراوتر تلقائياً.
             </div>
             <div class="mb-6">
               <div class="text-xs font-semibold mb-2">راوترات محفوظة (${saved.length})</div>
@@ -174,6 +175,11 @@ function bindRouterEvents(saved) {
         const list = (await getSecret(SAVED_KEY)) || [];
         await setSecret(SAVED_KEY, [cfg, ...list.filter((r) => r.host !== cfg.host || r.name !== cfg.name)].slice(0, 10));
       }
+
+      const routerSerial = String(res.serial || cfg.host || '').trim().toUpperCase();
+      const licState = state.get('license') || {};
+      const deviceId = licState.deviceId || '';
+
       state.patch({
         router: {
           connected: true,
@@ -184,12 +190,47 @@ function bindRouterEvents(saved) {
           version: cfg.version,
           user: cfg.user,
           pass: cfg.pass,
+          serial: routerSerial,
           customer: cfg.user || 'admin',
           isDemo: false,
         },
+        license: {
+          ...licState,
+          mikrotikSerial: routerSerial,
+        },
       });
-      toastSuccess('تم الاتصال بنجاح');
-      state.set('bootStage', 'dashboard');
+
+      const savedForRouter = routerSerial ? await getSecret('license_for_' + routerSerial) : null;
+      const fallbackRecord = await getSecret('license_record');
+      const rec = savedForRouter || fallbackRecord;
+
+      let isActivated = false;
+      if (rec && rec.key && deviceId) {
+        const check = validateKey(rec.key, {
+          deviceId,
+          serial: routerSerial,
+        });
+        if (check.valid) {
+          isActivated = true;
+          state.patch({
+            license: {
+              active: true,
+              deviceId,
+              mikrotikSerial: routerSerial,
+              plan: check.lifetime ? 'LIFETIME' : 'TIMED',
+              expiresAt: check.expiresAt,
+            },
+          });
+        }
+      }
+
+      if (isActivated) {
+        toastSuccess('تم الاتصال والتحقق من التفعيل بنجاح');
+        state.set('bootStage', 'dashboard');
+      } else {
+        toastInfo('تم الاتصال بالميكروتك — يرجى تفعيل النظام لهذا الراوتر');
+        state.set('bootStage', 'auth');
+      }
     } finally {
       btn.disabled = false;
       btn.innerHTML = orig;

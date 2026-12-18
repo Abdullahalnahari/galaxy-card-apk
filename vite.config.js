@@ -234,10 +234,15 @@ function attachMikroTikMiddleware(middlewares) {
       client = new MikroTikClient({ host, port: Number(port) || 8728, useTls, timeout: 8000 });
       await client.connect();
       await client.login(user, pass);
-      const idRes = await client.command(['/system/identity/print']);
+      const idRes = await client.command(['/system/identity/print']).catch(() => []);
       const identity = idRes.find((r) => r.type === '!re')?.attrs?.name || host;
+      const rbRes = await client.command(['/system/routerboard/print']).catch(() => []);
+      const rbSerial = rbRes.find((r) => r.type === '!re')?.attrs?.['serial-number'] || '';
+      const licRes = await client.command(['/system/license/print']).catch(() => []);
+      const softwareId = licRes.find((r) => r.type === '!re')?.attrs?.['software-id'] || '';
+      const serial = String(rbSerial || softwareId || identity).trim().toUpperCase();
       client.close();
-      return sendJson(res, 200, { ok: true, identity, latency: Date.now() - t0 });
+      return sendJson(res, 200, { ok: true, identity, serial, rbSerial, softwareId, latency: Date.now() - t0 });
     } catch (err) {
       if (client) client.close();
       return sendJson(res, 200, { ok: false, error: err.message || 'تعذر الاتصال بالراوتر' });
