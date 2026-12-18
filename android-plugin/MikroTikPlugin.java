@@ -1,0 +1,356 @@
+package com.galaxycard.mikrotik;
+
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+import org.json.JSONArray;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.cert.X509Certificate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
+
+@CapacitorPlugin(name = "MikroTik")
+public class MikroTikPlugin extends Plugin {
+
+    private final ExecutorService executor = Executors.newCachedThreadPool();
+    private final Map<String, RouterSession> sessions = new ConcurrentHashMap<>();
+
+    private static class RouterSession {
+        final Socket socket;
+        final InputStream in;
+        final OutputStream out;
+
+        RouterSession(Socket socket) throws IOException {
+            this.socket = socket;
+            this.in = socket.getInputStream();
+            this.out = socket.getOutputStream();
+        }
+
+        synchronized void close() {
+            try {
+                if (socket != null && !socket.isClosed()) {
+                    socket.close();
+                }
+            } catch (IOException ignored) {
+            }
+        }
+
+        synchronized List<JSObject> command(List<String> words) throws IOException {
+            writeSentence(words);
+            List<JSObject> replies = new ArrayList<>();
+            while (true) {
+                List<String> sentence = readSentence();
+                if (sentence.isEmpty()) continue;
+
+                String type = sentence.get(0);
+                JSObject attrs = new JSObject();
+                for (int i = 1; i < sentence.size(); i++) {
+                    String w = sentence.get(i);
+                    if (w.startsWith("=")) {
+                        int eq = w.indexOf('=', 1);
+                        if (eq != -1) {
+                            attrs.put(w.substring(1, eq), w.substring(eq + 1));
+                        }
+                    }
+                }
+
+                JSObject item = new JSObject();
+                item.put("type", type);
+                item.put("attrs", attrs);
+                replies.add(item);
+
+                if ("!done".equals(type)) {
+                    break;
+                }
+            }
+            return replies;
+        }
+
+        private void writeSentence(List<String> words) throws IOException {
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            for (String w : words) {
+                byte[] wb = (w == null ? "" : w).getBytes(StandardCharsets.UTF_8);
+                writeLength(buf, wb.length);
+                buf.write(wb);
+            }
+            buf.write(0);
+            out.write(buf.toByteArray());
+            out.flush();
+        }
+
+        private List<String> readSentence() throws IOException {
+            List<String> words = new ArrayList<>();
+            while (true) {
+                int len = readLength();
+                if (len == 0) {
+                    return words;
+                }
+                byte[] data = new byte[len];
+                int offset = 0;
+                while (offset < len) {
+                    int n = in.read(data, offset, len - offset);
+                    if (n < 0) {
+                        throw new IOException("تم إغلاق الاتصال بالراوتر");
+                    }
+                    offset += n;
+                }
+                words.add(new String(data, StandardCharsets.UTF_8));
+            }
+        }
+
+        private void writeLength(ByteArrayOutputStream buf, int len) {
+            if (len < 0x80) {
+                buf.write(len);
+            } else if (len < 0x4000) {
+                int v = len | 0x8000;
+                buf.write((v >> 8) & 0xFF);
+                buf.write(v & 0xFF);
+            } else if (len < 0x200000) {
+                int v = len | 0xC00000;
+                buf.write((v >> 16) & 0xFF);
+                buf.write((v >> 8) & 0xFF);
+                buf.write(v & 0xFF);
+            } else if (len < 0x10000000) {
+                int v = len | 0xE0000000;
+                buf.write((v >> 24) & 0xFF);
+                buf.write((v >> 16) & 0xFF);
+                buf.write((v >> 8) & 0xFF);
+                buf.write(v & 0xFF);
+            } else {
+                buf.write(0xF0);
+                buf.write((len >> 24) & 0xFF);
+                buf.write((len >> 16) & 0xFF);
+                buf.write((len >> 8) & 0xFF);
+                buf.write(len & 0xFF);
+            }
+        }
+
+        private int readByte() throws IOException {
+            int b = in.read();
+            if (b < 0) {
+                throw new IOException("تم إغلاق الاتصال بالراوتر");
+            }
+            return b & 0xFF;
+        }
+
+        private int readLength() throws IOException {
+            int b0 = readByte();
+            if ((b0 & 0x80) == 0) {
+                return b0;
+            } else if ((b0 & 0xC0) == 0x80) {
+                return ((b0 & 0x3F) << 8) | readByte();
+            } else if ((b0 & 0xE0) == 0xC0) {
+                return ((b0 & 0x1F) << 16) | (readByte() << 8) | readByte();
+            } else if ((b0 & 0xF0) == 0xE0) {
+                return ((b0 & 0x0F) << 24) | (readByte() << 16) | (readByte() << 8) | readByte();
+            } else if (b0 == 0xF0) {
+                return (readByte() << 24) | (readByte() << 16) | (readByte() << 8) | readByte();
+            }
+            throw new IOException("Invalid MikroTik API length byte: " + b0);
+        }
+    }
+
+    private Socket createSocket(String host, int port, boolean useTls, int timeoutMs) throws Exception {
+        Socket raw = new Socket();
+        raw.connect(new InetSocketAddress(host, port), timeoutMs);
+        raw.setSoTimeout(timeoutMs);
+        if (!useTls) {
+            return raw;
+        }
+        TrustManager[] trustAll = new TrustManager[]{
+            new X509TrustManager() {
+                public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+                public void checkClientTrusted(X509Certificate[] certs, String authType) {}
+                public void checkServerTrusted(X509Certificate[] certs, String authType) {}
+            }
+        };
+        SSLContext ctx = SSLContext.getInstance("TLS");
+        ctx.init(null, trustAll, new java.security.SecureRandom());
+        SSLSocketFactory sf = ctx.getSocketFactory();
+        SSLSocket ssl = (SSLSocket) sf.createSocket(raw, host, port, true);
+        ssl.setSoTimeout(timeoutMs);
+        ssl.startHandshake();
+        return ssl;
+    }
+
+    private void loginSession(RouterSession session, String user, String password) throws Exception {
+        List<String> cmd1 = new ArrayList<>();
+        cmd1.add("/login");
+        cmd1.add("=name=" + user);
+        cmd1.add("=password=" + password);
+        List<JSObject> res = session.command(cmd1);
+
+        JSObject done = null;
+        for (JSObject r : res) {
+            String t = r.getString("type");
+            if ("!trap".equals(t) || "!fatal".equals(t)) {
+                JSObject attrs = r.getJSObject("attrs");
+                String msg = attrs != null ? attrs.getString("message", "فشل تسجيل الدخول للمايكروتك") : "فشل تسجيل الدخول للمايكروتك";
+                throw new Exception(msg);
+            }
+            if ("!done".equals(t)) {
+                done = r;
+            }
+        }
+
+        if (done != null) {
+            JSObject attrs = done.getJSObject("attrs");
+            String ret = attrs != null ? attrs.getString("ret", "") : "";
+            if (ret != null && !ret.isEmpty()) {
+                byte[] challenge = hexToBytes(ret);
+                MessageDigest md = MessageDigest.getInstance("MD5");
+                md.update((byte) 0);
+                md.update(password.getBytes(StandardCharsets.UTF_8));
+                md.update(challenge);
+                String hex = bytesToHex(md.digest());
+
+                List<String> cmd2 = new ArrayList<>();
+                cmd2.add("/login");
+                cmd2.add("=name=" + user);
+                cmd2.add("=response=00" + hex);
+                List<JSObject> res2 = session.command(cmd2);
+                for (JSObject r : res2) {
+                    String t = r.getString("type");
+                    if ("!trap".equals(t) || "!fatal".equals(t)) {
+                        JSObject a2 = r.getJSObject("attrs");
+                        String msg = a2 != null ? a2.getString("message", "اسم المستخدم أو كلمة المرور غير صحيحة") : "اسم المستخدم أو كلمة المرور غير صحيحة";
+                        throw new Exception(msg);
+                    }
+                }
+            }
+        }
+    }
+
+    private static byte[] hexToBytes(String s) {
+        int len = s.length();
+        byte[] out = new byte[len / 2];
+        for (int i = 0; i < len; i += 2) {
+            out[i / 2] = (byte) ((Character.digit(s.charAt(i), 16) << 4)
+                    + Character.digit(s.charAt(i + 1), 16));
+        }
+        return out;
+    }
+
+    private static String bytesToHex(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            sb.append(String.format("%02x", b & 0xFF));
+        }
+        return sb.toString();
+    }
+
+    @PluginMethod
+    public void open(PluginCall call) {
+        String host = call.getString("host", "").trim();
+        int port = call.getInt("port", 8728);
+        String user = call.getString("user", "admin");
+        String pass = call.getString("pass", "");
+        boolean useTls = call.getBoolean("useTls", port == 8729);
+        int timeout = call.getInt("timeout", 12000);
+
+        if (host.isEmpty()) {
+            call.reject("عنوان IP للراوتر مطلوب");
+            return;
+        }
+
+        executor.execute(() -> {
+            RouterSession session = null;
+            try {
+                Socket sock = createSocket(host, port, useTls, timeout);
+                session = new RouterSession(sock);
+                loginSession(session, user, pass);
+                String sessionId = UUID.randomUUID().toString();
+                sessions.put(sessionId, session);
+                JSObject ret = new JSObject();
+                ret.put("sessionId", sessionId);
+                call.resolve(ret);
+            } catch (Exception e) {
+                if (session != null) session.close();
+                String msg = e.getMessage();
+                call.reject(msg != null && !msg.isEmpty() ? msg : "تعذر الاتصال بالراوتر");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void command(PluginCall call) {
+        String sessionId = call.getString("sessionId", "");
+        JSArray wordsArr = call.getArray("words", new JSArray());
+        RouterSession session = sessions.get(sessionId);
+        if (session == null) {
+            call.reject("الاتصال غير مفتوح");
+            return;
+        }
+
+        List<String> words = new ArrayList<>();
+        try {
+            for (int i = 0; i < wordsArr.length(); i++) {
+                words.add(String.valueOf(wordsArr.get(i)));
+            }
+        } catch (Exception e) {
+            call.reject("أمر غير صالح");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                List<JSObject> reply = session.command(words);
+                JSONArray arr = new JSONArray();
+                for (JSObject obj : reply) {
+                    arr.put(obj);
+                }
+                JSObject ret = new JSObject();
+                ret.put("reply", arr);
+                call.resolve(ret);
+            } catch (Exception e) {
+                String msg = e.getMessage();
+                call.reject(msg != null && !msg.isEmpty() ? msg : "فشل تنفيذ الأمر على الراوتر");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void close(PluginCall call) {
+        String sessionId = call.getString("sessionId", "");
+        RouterSession session = sessions.remove(sessionId);
+        if (session != null) {
+            executor.execute(session::close);
+        }
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        call.resolve(ret);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        for (RouterSession s : sessions.values()) {
+            s.close();
+        }
+        sessions.clear();
+        executor.shutdownNow();
+        super.handleOnDestroy();
+    }
+}

@@ -1,3 +1,4 @@
+import './core/native-mikrotik.js';
 import './style.css';
 import { APP } from './config/constants.js';
 import state from './core/state.js';

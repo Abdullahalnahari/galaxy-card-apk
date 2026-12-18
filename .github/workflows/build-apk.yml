@@ -40,7 +40,33 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Enable cleartext HTTP traffic in AndroidManifest
+      - name: Install & register native MikroTik TCP Plugin
+        run: |
+          mkdir -p android/app/src/main/java/com/galaxycard/mikrotik
+          cp android-plugin/MikroTikPlugin.java android/app/src/main/java/com/galaxycard/mikrotik/MikroTikPlugin.java
+          python3 - << 'PY'
+          import os
+          path = "android/app/src/main/java/com/galaxycard/mikrotik/MainActivity.java"
+          code = """package com.galaxycard.mikrotik;
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(MikroTikPlugin.class);
+                  super.onCreate(savedInstanceState);
+              }
+          }
+          """
+          os.makedirs(os.path.dirname(path), exist_ok=True)
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(code.lstrip())
+          print("Registered MikroTikPlugin in", path)
+          PY
+
+      - name: Enable cleartext HTTP traffic & internet permission in AndroidManifest
         run: |
           python3 - << 'PY'
           path = "android/app/src/main/AndroidManifest.xml"
@@ -48,6 +74,8 @@ jobs:
               xml = f.read()
           if "usesCleartextTraffic" not in xml:
               xml = xml.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+          if "android.permission.INTERNET" not in xml:
+              xml = xml.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
           with open(path, "w", encoding="utf-8") as f:
               f.write(xml)
           PY
