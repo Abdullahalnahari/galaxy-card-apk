@@ -1,5 +1,5 @@
 /**
- * نموذج التفعيل بعد الاتصال بالميكروتك
+ * نموذج التفعيل بعد الاتصال بالميكروتك (توقيع رقمي غير متماثل ECDSA P-256)
  * @module features/auth/login-form
  */
 import state from '../../core/state.js';
@@ -21,7 +21,7 @@ export function renderLoginForm(container) {
           </span>
           <h2 class="text-xl font-bold mb-2">تفعيل النظام للراوتر</h2>
           <p class="text-xs leading-relaxed" style="color: var(--text-secondary);">
-            أرسل معرّف الجهاز والرقم التسلسلي للراوتر إلى تطبيق التفعيل الخاص بك لإصدار مفتاح التفعيل.
+            أرسل معرّف الجهاز والرقم التسلسلي للراوتر إلى تطبيق التفعيل الخاص بك لإصدار مفتاح موقّع رقمياً (` + 'ECDSA P-256' + `).
           </p>
         </div>
 
@@ -55,10 +55,10 @@ export function renderLoginForm(container) {
         </div>
 
         <div>
-          <label class="block text-xs mb-1" style="color: var(--text-secondary);">رمز التفعيل (Activation Key)</label>
-          <input id="lg-key" type="text" required dir="ltr"
-                 placeholder="GX-XXXX-XXXX-XXXX-XXXX"
-                 class="w-full px-3 py-2.5 rounded-xl glass-input text-xs font-mono text-left uppercase tracking-wider" />
+          <label class="block text-xs mb-1" style="color: var(--text-secondary);">مفتاح التفعيل الموقّع (Activation Token)</label>
+          <textarea id="lg-key" rows="3" required dir="ltr"
+                 placeholder="GX2.xxxxx.yyyyy"
+                 class="w-full px-3 py-2.5 rounded-xl glass-input text-xs font-mono text-left break-all"></textarea>
         </div>
 
         <label class="flex items-center gap-2 text-xs cursor-pointer pt-1">
@@ -94,10 +94,10 @@ export function renderLoginForm(container) {
   document.getElementById('login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const serial = document.getElementById('lg-serial').value.trim().toUpperCase();
-    const key = document.getElementById('lg-key').value.trim().toUpperCase();
+    const key = document.getElementById('lg-key').value.trim();
     const remember = document.getElementById('lg-remember').checked;
 
-    const result = validateKey(key, {
+    const result = await validateKey(key, {
       deviceId: lic.deviceId,
       serial,
     });
@@ -118,10 +118,9 @@ export function renderLoginForm(container) {
 
     if (remember) {
       await setSecret('license_record', licenseRecord);
-      const cleanSerial = String(serial || '').trim().toUpperCase();
-      await setSecret('license_for_' + cleanSerial, licenseRecord);
+      await setSecret('license_for_' + serial, licenseRecord);
       try {
-        localStorage.setItem('gs_license_' + cleanSerial, JSON.stringify(licenseRecord));
+        localStorage.setItem('gs_license_' + serial, JSON.stringify(licenseRecord));
         localStorage.setItem('gs_active_license', JSON.stringify(licenseRecord));
       } catch {}
     }

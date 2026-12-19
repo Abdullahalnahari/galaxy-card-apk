@@ -1,76 +1,132 @@
 /**
- * مولّد ومدقق مفاتيح الترخيص
- * ⚠️ DEMO ONLY — يجب أن ينتقل التوليد والتحقق إلى الخادم قبل الإنتاج
+ * مدقق مفاتيح الترخيص بتوقيع رقمي غير متماثل (ECDSA P-256 / SHA-256)
+ * يحتوي هذا الملف على المفتاح العام فقط (Public Key) — لا يمكن توليد مفاتيح من داخل التطبيق
  * @module features/auth/license
  */
 
-const SALT = 'GX-DEMO-SALT-v2-CHANGE-IN-PROD';
+const PUBLIC_JWK = {
+  kty: 'EC',
+  crv: 'P-256',
+  x: '12_w7HHx9PMfcpmO1RIUXfFqPTMjGtayP6IcJK1O2n8',
+  y: 'wQPVstyee6AEeEDXrqWNZ62Pc-ng45FgzR20OpOyeF0',
+};
 
-/* ==================== Hash primitives ==================== */
+const LAST_SEEN_KEY = 'gx_last_seen_ts';
+const CLOCK_DRIFT_TOLERANCE_MS = 5 * 60 * 1000; // 5 minutes tolerance
 
-function fnv1a(str) {
-  let h = 0x811c9dc5 >>> 0;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h >>> 0;
+function b64UrlToBytes(b64u) {
+  const b64 = String(b64u || '').replace(/-/g, '+').replace(/_/g, '/');
+  const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+  const bin = atob(padded);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }
 
-function h4(str) {
-  return fnv1a(String(str)).toString(36).toUpperCase().padStart(4, '0').slice(-4);
+function bytesToText(bytes) {
+  return new TextDecoder().decode(bytes);
 }
 
-function h8(str) {
-  return h4(str) + h4(str + '|seg2');
+function textToBytes(str) {
+  return new TextEncoder().encode(String(str));
 }
 
-/* ==================== Generate ==================== */
-
-export function generateKey({ deviceId, serial, expiresAt }) {
-  if (!deviceId || !serial) throw new Error('deviceId و serial مطلوبان');
-  const dh = h8(deviceId.toUpperCase() + '|' + serial.toUpperCase());
-  const D1 = dh.slice(0, 4);
-  const D2 = dh.slice(4, 8);
-
-  let EXP;
-  if (expiresAt === 'lifetime') {
-    EXP = 'ZZZZ';
-  } else {
-    const days = Math.floor(Number(expiresAt) / 86400000);
-    EXP = days.toString(36).toUpperCase().padStart(4, '0').slice(-4);
-  }
-
-  const CK = h4(D1 + D2 + EXP + SALT);
-  return `GX-${D1}-${D2}-${EXP}-${CK}`;
+let cachedPubKey = null;
+async function getPublicKey() {
+  if (cachedPubKey) return cachedPubKey;
+  cachedPubKey = await globalThis.crypto.subtle.importKey(
+    'jwk',
+    PUBLIC_JWK,
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['verify']
+  );
+  return cachedPubKey;
 }
 
-/* ==================== Validate ==================== */
-
-export function validateKey(key, { deviceId, serial }) {
-  const clean = String(key || '').toUpperCase().replace(/\s+/g, '');
-
-  const m = /^GX-([A-Z0-9]{4})-([A-Z0-9]{4})-([A-Z0-9]{4})-([A-Z0-9]{4})$/.exec(clean);
-  if (!m) {
-    return { valid: false, reason: 'صيغة المفتاح غير صحيحة' };
+export function getLastSeen() {
+  try {
+    const v = Number(localStorage.getItem(LAST_SEEN_KEY) || 0);
+    return Number.isFinite(v) ? v : 0;
+  } catch {
+    return 0;
   }
-  const [, D1, D2, EXP, CK] = m;
+}
 
-  if (h4(D1 + D2 + EXP + SALT) !== CK) {
-    return { valid: false, reason: 'رمز التحقق غير صحيح — المفتاح تالف' };
+export function touchLastSeen(now = Date.now()) {
+  try {
+    const prev = getLastSeen();
+    if (now > prev) localStorage.setItem(LAST_SEEN_KEY, String(now));
+  } catch {}
+}
+
+/**
+ * يتحقق من صحة توقيع مفتاح الترخيص GX2.<payload>.<signature>
+ * مع مطابقة Device ID وسيريال الميكروتك ومنع إرجاع ساعة الجهاز للخلف
+ */
+export async function validateKey(key, { deviceId, serial }) {
+  const clean = String(key || '').trim();
+  const parts = clean.split('.');
+  if (parts.length !== 3 || parts[0] !== 'GX2') {
+    return { valid: false, reason: 'صيغة مفتاح التفعيل غير صحيحة (يجب أن يبدأ بـ GX2.)' };
   }
 
-  const dh = h8((deviceId || '').toUpperCase() + '|' + (serial || '').toUpperCase());
-  if (D1 !== dh.slice(0, 4) || D2 !== dh.slice(4, 8)) {
-    return { valid: false, reason: 'هذا المفتاح لا يطابق معرّف الجهاز أو السيريال' };
+  const [, payloadB64, sigB64] = parts;
+  let sigBytes;
+  let payloadBytes;
+  try {
+    payloadBytes = b64UrlToBytes(payloadB64);
+    sigBytes = b64UrlToBytes(sigB64);
+  } catch {
+    return { valid: false, reason: 'مفتاح التفعيل تالف أو غير مكتمل' };
   }
 
-  if (EXP === 'ZZZZ') {
+  let isAuthentic = false;
+  try {
+    const pubKey = await getPublicKey();
+    isAuthentic = await globalThis.crypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      pubKey,
+      sigBytes,
+      textToBytes(payloadB64)
+    );
+  } catch {
+    return { valid: false, reason: 'تعذر التحقق التشفيري من المفتاح على هذا الجهاز' };
+  }
+
+  if (!isAuthentic) {
+    return { valid: false, reason: 'توقيع المفتاح غير صالح — المفتاح مزوّر أو معدّل' };
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(bytesToText(payloadBytes));
+  } catch {
+    return { valid: false, reason: 'بيانات الترخيص تالفة' };
+  }
+
+  const expectedDev = String(deviceId || '').trim().toUpperCase();
+  const expectedSer = String(serial || '').trim().toUpperCase();
+  if (!payload || payload.v !== 2 || payload.d !== expectedDev || payload.s !== expectedSer) {
+    return { valid: false, reason: 'هذا المفتاح لا يطابق معرّف الجهاز أو سيريال الراوتر' };
+  }
+
+  const now = Date.now();
+  const lastSeen = getLastSeen();
+  if (lastSeen > 0 && now + CLOCK_DRIFT_TOLERANCE_MS < lastSeen) {
+    return { valid: false, reason: 'تم اكتشاف تغيير في تاريخ/ساعة الجهاز — يرجى ضبط الوقت الصحيح' };
+  }
+
+  if (payload.p === 'LIFETIME' || payload.e === 0 || payload.e === null) {
+    touchLastSeen(now);
     return { valid: true, expiresAt: null, lifetime: true };
   }
-  const expMs = parseInt(EXP, 36) * 86400000;
-  if (Date.now() > expMs) {
-    return { valid: false, reason: 'انتهت صلاحية المفتاح' };
+
+  const expMs = Number(payload.e);
+  if (!Number.isFinite(expMs) || now > expMs) {
+    return { valid: false, reason: 'انتهت صلاحية مفتاح التفعيل' };
   }
+
+  touchLastSeen(now);
   return { valid: true, expiresAt: expMs, lifetime: false };
 }

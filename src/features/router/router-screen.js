@@ -213,9 +213,9 @@ function bindRouterEvents(saved) {
 
       let isActivated = false;
       if (rec && rec.key && deviceId) {
-        const check = validateKey(rec.key, {
+        const check = await validateKey(rec.key, {
           deviceId,
-          serial: routerSerial,
+          serial: cleanRouterSerial,
         });
         if (check.valid) {
           isActivated = true;
@@ -223,7 +223,7 @@ function bindRouterEvents(saved) {
             license: {
               active: true,
               deviceId,
-              mikrotikSerial: routerSerial,
+              mikrotikSerial: cleanRouterSerial,
               plan: check.lifetime ? 'LIFETIME' : 'TIMED',
               expiresAt: check.expiresAt,
             },
