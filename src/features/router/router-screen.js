@@ -232,12 +232,75 @@ function bindRouterEvents(saved) {
       }
 
       if (isActivated) {
-        toastSuccess('تم الاتصال والتحقق من التفعيل بنجاح');
-        state.set('bootStage', 'dashboard');
+        toastSuccess('تم الاتصال والتحقق من التفعيل بنجاح (النسخة الكاملة)');
       } else {
-        toastInfo('تم الاتصال بالميكروتك — يرجى تفعيل النظام لهذا الراوتر');
-        state.set('bootStage', 'auth');
+        state.patch({
+          license: {
+            active: false,
+            deviceId,
+            mikrotikSerial: cleanRouterSerial,
+            plan: 'TRIAL',
+            expiresAt: null,
+          },
+        });
+        toastInfo('تم الاتصال في الوضع التجريبي المقيّد (الحد: 100 كرت) — فعّل النسخة الكاملة لفتح كل المزايا');
       }
+
+      // جلب باقات اليوزر منجر تلقائياً عند الاتصال
+      try {
+        const umResp = await fetch('/api/mikrotik/userman-profiles', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            router: {
+              host: cfg.host,
+              port: cfg.port,
+              protocol: cfg.protocol,
+              user: cfg.user,
+              pass: cfg.pass,
+            },
+          }),
+        });
+        const umData = await umResp.json();
+        if (umData && umData.ok && Array.isArray(umData.profiles) && umData.profiles.length > 0) {
+          const existing = state.get('profiles') || [];
+          const existingByName = new Map(existing.map((pr) => [String(pr.name || '').trim().toLowerCase(), pr]));
+          const merged = [...existing];
+          for (const up of umData.profiles) {
+            const key = String(up.name || '').trim().toLowerCase();
+            if (!key) continue;
+            const prev = existingByName.get(key);
+            if (prev) {
+              Object.assign(prev, up, {
+                id: prev.id,
+                design: prev.design || up.design || null,
+                system: 'UserMan',
+              });
+            } else {
+              merged.push({
+                id: 'um_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                name: up.name,
+                system: 'UserMan',
+                speed: up.speed || 'Unlimited',
+                limit: up.limit || 'UNLIMITED',
+                limitVal: up.limitVal || 0,
+                limitUnit: up.limitUnit || 'MB',
+                days: Number(up.days) || 0,
+                hours: Number(up.hours) || 0,
+                price: Number(up.price) || 0,
+                shared: Number(up.shared) || 1,
+              });
+            }
+          }
+          state.set('profiles', merged);
+          await setSecret('custom_profiles', merged);
+          toastSuccess('تم جلب ' + umData.profiles.length + ' باقة من اليوزر منجر تلقائياً');
+        }
+      } catch (syncErr) {
+        console.warn('[Router] Auto UserMan profile sync skipped:', syncErr);
+      }
+
+      state.set('bootStage', 'dashboard');
     } finally {
       btn.disabled = false;
       btn.innerHTML = orig;

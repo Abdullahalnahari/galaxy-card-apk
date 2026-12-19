@@ -17,16 +17,34 @@ import { renderUserMan, initUserMan } from './userman-tab.js';
 import { renderHotspot, initHotspot } from './hotspot-tab.js';
 import { renderNetworkSecurity, initNetworkSecurity } from './network-security-tab.js';
 import { toastInfo } from '../../ui/toast.js';
+import { getTrialRemaining, buildAdminWhatsAppUrl } from '../auth/license.js';
+import { TRIAL } from '../../config/constants.js';
 
 export function renderDashboardScreen(app) {
+  const licInfo = state.get('license') || {};
+  const routerInfo = state.get('router') || {};
+  const trialBannerHtml = licInfo.active ? '' :
+    '<div id="trial-banner" class="p-3.5 rounded-2xl border border-amber-400/35 bg-amber-500/10 flex flex-wrap items-center justify-between gap-3 mb-4">' +
+      '<div class="text-xs leading-relaxed">' +
+        '<strong class="text-amber-300">🔒 وضع تجريبي مقيّد:</strong> ' +
+        '<span class="text-slate-200">المتبقي من توليد الكروت: <b id="trial-remaining-num" class="text-amber-300 font-mono">' + getTrialRemaining() + '</b> / ' + TRIAL.MAX_CARDS_TOTAL + ' كرت. لتفعيل النسخة الكاملة أرسل بيانات الجهاز لواتساب الإدارة.</span>' +
+      '</div>' +
+      '<div class="flex items-center gap-2">' +
+        '<a href="' + buildAdminWhatsAppUrl({ deviceId: licInfo.deviceId, serial: licInfo.mikrotikSerial || routerInfo.serial, routerName: routerInfo.name || routerInfo.host }) + '" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 hover:bg-emerald-500/30 transition">📤 واتساب الإدارة</a>' +
+        '<button type="button" id="btn-open-activation" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/25 text-amber-200 border border-amber-400/40 hover:bg-amber-500/35 transition">🔑 تفعيل النسخة</button>' +
+      '</div>' +
+    '</div>';
+
   app.innerHTML = '<div class="relative z-10 min-h-screen flex bg-[var(--bg-base)]">' +
     renderSidebar() +
     '<main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 overflow-x-hidden">' +
       '<header class="lg:hidden flex items-center justify-between mb-4"><button id="open-sidebar" class="p-2 rounded-xl glass-input"><i data-lucide="menu" class="w-5 h-5"></i></button><span class="font-bold text-sm gemini-text" dir="ltr">Galaxy Card</span><div class="w-9"></div></header>' +
       '<div class="flex flex-wrap items-center justify-between gap-4 mb-6"><div><h2 id="page-title" class="text-xl sm:text-2xl font-bold">نظرة عامة</h2></div><button id="theme-toggle" class="p-2.5 rounded-xl glass-input hover:border-blue-400/50 transition"><i data-lucide="sun-moon" class="w-4 h-4"></i></button></div>' +
-      '<div id="tab-container"></div>' +
+      trialBannerHtml + '<div id="tab-container"></div>' +
     '</main></div>';
 
+  const actBtn = document.getElementById('btn-open-activation');
+  if (actBtn) actBtn.addEventListener('click', () => state.set('bootStage', 'auth'));
   createIcons({ icons });
   switchTab('overview');
 

@@ -90,3 +90,9 @@ export const DEMO_PROFILES = Object.freeze([
   { id: 'p3', name: 'فئة 500 ريال',         system: 'UserMan',          speed: '6M/3M',  limit: '2000 MB', days: 20, hours: 20,  price: 500,  shared: 1 },
   { id: 'p4', name: 'شهري VIP - 10 جيجا',   system: 'Hotspot + UserMan',speed: '10M/5M', limit: '10 GB',   days: 30, hours: 100, price: 2500, shared: 2 },
 ]);
+
+/** إعدادات الوضع التجريبي المقيّد وواتساب الإدارة */
+export const TRIAL = Object.freeze({
+  MAX_CARDS_TOTAL: 100,
+  ADMIN_WHATSAPP: '967770000000', // استبدله برقم واتساب الإدارة بصيغة دولية بدون +
+});

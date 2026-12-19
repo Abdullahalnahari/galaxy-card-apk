@@ -4,7 +4,7 @@
  */
 import state from '../../core/state.js';
 import { setSecret } from '../../core/storage.js';
-import { validateKey } from './license.js';
+import { validateKey, buildAdminWhatsAppUrl } from './license.js';
 import { toastSuccess, toastError } from '../../ui/toast.js';
 
 export function renderLoginForm(container) {
@@ -42,6 +42,13 @@ export function renderLoginForm(container) {
           </div>
           <button type="button" id="btn-copy-both" class="w-full py-2 rounded-xl bg-cyan-500/15 text-cyan-300 text-xs font-semibold border border-cyan-400/25">
             📋 نسخ بيانات الطلب كاملة
+          </button>
+          <a href="${buildAdminWhatsAppUrl({ deviceId: lic.deviceId, serial: detectedSerial, routerName: router.name || router.host })}" target="_blank" rel="noopener"
+             class="block text-center w-full py-2 rounded-xl bg-emerald-500/20 text-emerald-300 text-xs font-semibold border border-emerald-400/35">
+            📤 إرسال بيانات التفعيل عبر واتساب الإدارة
+          </a>
+          <button type="button" id="btn-back-trial" class="w-full py-2 rounded-xl bg-white/5 text-slate-300 text-xs border border-white/10">
+            ← المتابعة في الوضع التجريبي المقيّد (100 كرت)
           </button>
         </div>
       </div>
@@ -90,6 +97,8 @@ export function renderLoginForm(container) {
     const s = document.getElementById('lg-serial')?.value.trim() || detectedSerial;
     copyText(`Device ID: ${lic.deviceId}\nSerial: ${s}`, 'تم نسخ بيانات طلب التفعيل');
   });
+
+  document.getElementById('btn-back-trial')?.addEventListener('click', () => state.set('bootStage', 'dashboard'));
 
   document.getElementById('login-form').addEventListener('submit', async (e) => {
     e.preventDefault();

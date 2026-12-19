@@ -1,3 +1,4 @@
+import { TRIAL } from '../../config/constants.js';
 /**
  * مدقق مفاتيح الترخيص بتوقيع رقمي غير متماثل (ECDSA P-256 / SHA-256)
  * يحتوي هذا الملف على المفتاح العام فقط (Public Key) — لا يمكن توليد مفاتيح من داخل التطبيق
@@ -129,4 +130,41 @@ export async function validateKey(key, { deviceId, serial }) {
 
   touchLastSeen(now);
   return { valid: true, expiresAt: expMs, lifetime: false };
+}
+
+const TRIAL_USED_KEY = 'gx_trial_cards_used';
+
+export function getTrialUsedCards() {
+  try {
+    const n = Number(localStorage.getItem(TRIAL_USED_KEY) || 0);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function addTrialUsedCards(count) {
+  try {
+    const next = getTrialUsedCards() + Math.max(0, Math.floor(Number(count) || 0));
+    localStorage.setItem(TRIAL_USED_KEY, String(next));
+    return next;
+  } catch {
+    return getTrialUsedCards();
+  }
+}
+
+export function getTrialRemaining() {
+  return Math.max(0, TRIAL.MAX_CARDS_TOTAL - getTrialUsedCards());
+}
+
+export function buildAdminWhatsAppUrl({ deviceId, serial, routerName }) {
+  const phone = String(TRIAL.ADMIN_WHATSAPP || '').replace(/[^0-9]/g, '');
+  const msg = [
+    '🔑 طلب تفعيل النسخة الكاملة — Galaxy Card',
+    `الراوتر: ${routerName || 'MikroTik'}`,
+    `Device ID: ${deviceId || '---'}`,
+    `Serial / Software ID: ${serial || '---'}`,
+    'أرغب بتفعيل النسخة الكاملة لإلغاء حد 100 كرت.',
+  ].join('\n');
+  return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
 }

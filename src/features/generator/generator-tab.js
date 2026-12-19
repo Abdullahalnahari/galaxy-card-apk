@@ -1,7 +1,8 @@
 import state from '../../core/state.js';
 import { getSecret, setSecret } from '../../core/storage.js';
 import { toastSuccess, toastError, toastInfo } from '../../ui/toast.js';
-import { CHARSETS, LIMITS } from '../../config/constants.js';
+import { CHARSETS, LIMITS, TRIAL } from '../../config/constants.js';
+import { getTrialRemaining, addTrialUsedCards, buildAdminWhatsAppUrl } from '../auth/license.js';
 import { generateBatchAsync, buildRsc, buildCsv } from './generator-logic.js';
 import QRCode from 'qrcode';
 import { getDefaultDesign, getDesignForProfile, hasDesign, computeA4Layout, buildHotspotLoginUrl } from '../../core/design-store.js';
@@ -105,12 +106,16 @@ function renderMiniPreview(card, profile, design) {
 export function renderGenerator(opts = {}) {
   var allProfiles = state.get('profiles') || [];
   var gMode = opts.mode || 'all';
+  var umProfiles = allProfiles.filter(function(p) {
+    return String(p.system || '').toLowerCase().includes('userman');
+  });
   var profiles = allProfiles.filter(function(p) {
     var sys = String(p.system || '').toLowerCase();
     if (gMode === 'userman') return sys.includes('userman');
-    if (gMode === 'hotspot') return sys.includes('hotspot');
+    if (gMode === 'hotspot') return sys.includes('userman') || sys.includes('hotspot');
     return true;
   });
+  if (gMode === 'hotspot' && umProfiles.length > 0) profiles = umProfiles;
   if (profiles.length === 0) profiles = allProfiles;
   state.set('generatorForceMode', gMode === 'all' ? null : gMode);
   var opts = '';
@@ -132,7 +137,7 @@ export function renderGenerator(opts = {}) {
   h += '<form id="gen-form" class="space-y-3">';
 
   // Profile
-  h += '<div><label class="block text-xs mb-1 text-slate-400">الباقة (التصميم يُحمّل تلقائياً)</label>';
+  h += '<div><label class="block text-xs mb-1 text-slate-400">الباقة من اليوزر منجر (التصميم يُحمّل تلقائياً)</label>';
   h += '<select id="gen-profile" class="w-full px-3 py-2 rounded-xl glass-input text-sm">' + opts + '</select></div>';
 
   // POS link + Batch/Payment Name
@@ -344,6 +349,18 @@ export function initGenerator() {
       toastError('العدد يجب أن يكون بين ' + LIMITS.QTY_MIN + ' و ' + LIMITS.QTY_MAX.toLocaleString());
       return;
     }
+    var licNow = state.get('license') || {};
+    if (!licNow.active) {
+      var remaining = getTrialRemaining();
+      if (remaining <= 0) {
+        toastError('وصلت إلى الحد التجريبي (' + TRIAL.MAX_CARDS_TOTAL + ' كرت) — يرجى التفعيل عبر واتساب الإدارة');
+        return;
+      }
+      if (qty > remaining) {
+        toastError('الوضع التجريبي يسمح بتوليد ' + remaining + ' كرت فقط متبقي من أصل ' + TRIAL.MAX_CARDS_TOTAL + ' — فعّل النسخة الكاملة عبر واتساب الإدارة');
+        return;
+      }
+    }
 
     var suggestedName = 'galaxy-cards-' + currentProfile.name.replace(/[^a-z0-9\u0600-\u06FF]/gi, '-') + '-' + Date.now() + '.pdf';
     var fileHandle = null;
@@ -382,6 +399,7 @@ export function initGenerator() {
         overlay.update(pct, 'توليد الكروت ' + done.toLocaleString() + '/' + total.toLocaleString(), '');
       });
       currentCards = cards;
+      if (!(state.get('license') || {}).active) { addTrialUsedCards(cards.length); }
       toastSuccess('تم توليد ' + cards.length.toLocaleString() + ' كرت آمن');
     } catch (err) {
       overlay.close();
