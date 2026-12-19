@@ -1,13 +1,12 @@
+import './core/native-mikrotik.js';
 import './style.css';
 import { APP, DEMO_PROFILES } from './config/constants.js';
 import state from './core/state.js';
-import { getDeviceId, getSecret, removeSecret } from './core/storage.js';
-import { toastWarning } from './ui/toast.js';
+import { getDeviceId, getSecret } from './core/storage.js';
 import { renderSplash } from './ui/splash.js';
 import { renderAuthScreen } from './features/auth/auth-screen.js';
 import { renderRouterScreen } from './features/router/router-screen.js';
 import { renderDashboardScreen } from './features/dashboard/dashboard-screen.js';
-import { validateKey } from './features/auth/license.js';
 
 console.log('%c🚀 ' + APP.NAME + ' v' + APP.VERSION, 'color:#60a5fa;font-size:16px;font-weight:bold;');
 
@@ -56,20 +55,8 @@ async function boot() {
   state.patch({ license: { ...state.get('license'), deviceId } });
   await renderSplash(app);
   await loadPersistence();
-  const saved = await getSecret('license_record');
-  if (saved) {
-    const check = validateKey(saved.key, { deviceId: saved.deviceId, serial: saved.mikrotikSerial });
-    if (check.valid) {
-      state.patch({
-        license: { active: true, deviceId: saved.deviceId, mikrotikSerial: saved.mikrotikSerial, plan: saved.plan, expiresAt: check.expiresAt }
-      });
-      state.set('bootStage', 'router');
-      return;
-    }
-    removeSecret('license_record');
-    toastWarning('انتهت الصلاحية');
-  }
-  state.set('bootStage', 'auth');
+  // يبدأ دائماً بشاشة الاتصال بالميكروتك، ثم يتم التحقق من الترخيص بعد الاتصال
+  state.set('bootStage', 'router');
 }
 
 boot().catch((err) => {
