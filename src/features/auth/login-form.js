@@ -118,7 +118,12 @@ export function renderLoginForm(container) {
 
     if (remember) {
       await setSecret('license_record', licenseRecord);
-      await setSecret('license_for_' + serial, licenseRecord);
+      const cleanSerial = String(serial || '').trim().toUpperCase();
+      await setSecret('license_for_' + cleanSerial, licenseRecord);
+      try {
+        localStorage.setItem('gs_license_' + cleanSerial, JSON.stringify(licenseRecord));
+        localStorage.setItem('gs_active_license', JSON.stringify(licenseRecord));
+      } catch {}
     }
 
     state.patch({

@@ -200,7 +200,14 @@ function bindRouterEvents(saved) {
         },
       });
 
-      const savedForRouter = routerSerial ? await getSecret('license_for_' + routerSerial) : null;
+      const cleanRouterSerial = String(routerSerial || '').trim().toUpperCase();
+      let savedForRouter = cleanRouterSerial ? await getSecret('license_for_' + cleanRouterSerial) : null;
+      if (!savedForRouter) {
+        try {
+          const raw = (cleanRouterSerial && localStorage.getItem('gs_license_' + cleanRouterSerial)) || localStorage.getItem('gs_active_license');
+          if (raw) savedForRouter = JSON.parse(raw);
+        } catch {}
+      }
       const fallbackRecord = await getSecret('license_record');
       const rec = savedForRouter || fallbackRecord;
 
