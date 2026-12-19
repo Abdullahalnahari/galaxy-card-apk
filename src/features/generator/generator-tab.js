@@ -353,11 +353,11 @@ export function initGenerator() {
     if (!licNow.active) {
       var remaining = getTrialRemaining();
       if (remaining <= 0) {
-        toastError('وصلت إلى الحد التجريبي (' + TRIAL.MAX_CARDS_TOTAL + ' كرت) — يرجى التفعيل عبر واتساب الإدارة');
+        toastError('انتهت الحصة المجانية — يرجى إرسال بيانات التفعيل عبر واتساب الإدارة');
         return;
       }
       if (qty > remaining) {
-        toastError('الوضع التجريبي يسمح بتوليد ' + remaining + ' كرت فقط متبقي من أصل ' + TRIAL.MAX_CARDS_TOTAL + ' — فعّل النسخة الكاملة عبر واتساب الإدارة');
+        toastError('لا يمكن توليد هذه الكمية حالياً — يرجى تفعيل النسخة الكاملة عبر واتساب الإدارة');
         return;
       }
     }

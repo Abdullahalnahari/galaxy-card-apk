@@ -48,7 +48,7 @@ export function renderLoginForm(container) {
             📤 إرسال بيانات التفعيل عبر واتساب الإدارة
           </a>
           <button type="button" id="btn-back-trial" class="w-full py-2 rounded-xl bg-white/5 text-slate-300 text-xs border border-white/10">
-            ← المتابعة في الوضع التجريبي المقيّد (100 كرت)
+            ← العودة إلى لوحة التحكم
           </button>
         </div>
       </div>

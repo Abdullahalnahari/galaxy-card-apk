@@ -93,6 +93,6 @@ export const DEMO_PROFILES = Object.freeze([
 
 /** إعدادات الوضع التجريبي المقيّد وواتساب الإدارة */
 export const TRIAL = Object.freeze({
-  MAX_CARDS_TOTAL: 100,
+  MAX_CARDS_TOTAL: 1000,
   ADMIN_WHATSAPP: '967770000000', // استبدله برقم واتساب الإدارة بصيغة دولية بدون +
 });

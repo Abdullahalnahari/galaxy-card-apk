@@ -23,11 +23,12 @@ import { TRIAL } from '../../config/constants.js';
 export function renderDashboardScreen(app) {
   const licInfo = state.get('license') || {};
   const routerInfo = state.get('router') || {};
-  const trialBannerHtml = licInfo.active ? '' :
+  const trialRemainingNow = getTrialRemaining();
+  const trialBannerHtml = (licInfo.active || trialRemainingNow > 0) ? '' :
     '<div id="trial-banner" class="p-3.5 rounded-2xl border border-amber-400/35 bg-amber-500/10 flex flex-wrap items-center justify-between gap-3 mb-4">' +
       '<div class="text-xs leading-relaxed">' +
-        '<strong class="text-amber-300">🔒 وضع تجريبي مقيّد:</strong> ' +
-        '<span class="text-slate-200">المتبقي من توليد الكروت: <b id="trial-remaining-num" class="text-amber-300 font-mono">' + getTrialRemaining() + '</b> / ' + TRIAL.MAX_CARDS_TOTAL + ' كرت. لتفعيل النسخة الكاملة أرسل بيانات الجهاز لواتساب الإدارة.</span>' +
+        '<strong class="text-rose-300">🔒 انتهت صلاحية التجربة:</strong> ' +
+        '<span class="text-slate-200">يرجى إرسال بيانات التفعيل إلى واتساب الإدارة للحصول على مفتاح النسخة الكاملة.</span>' +
       '</div>' +
       '<div class="flex items-center gap-2">' +
         '<a href="' + buildAdminWhatsAppUrl({ deviceId: licInfo.deviceId, serial: licInfo.mikrotikSerial || routerInfo.serial, routerName: routerInfo.name || routerInfo.host }) + '" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 hover:bg-emerald-500/30 transition">📤 واتساب الإدارة</a>' +

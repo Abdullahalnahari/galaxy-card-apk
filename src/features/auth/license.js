@@ -66,7 +66,7 @@ export function touchLastSeen(now = Date.now()) {
  * مع مطابقة Device ID وسيريال الميكروتك ومنع إرجاع ساعة الجهاز للخلف
  */
 export async function validateKey(key, { deviceId, serial }) {
-  const clean = String(key || '').trim();
+  const clean = String(key || '').replace(/\s+/g, '');
   const parts = clean.split('.');
   if (parts.length !== 3 || parts[0] !== 'GX2') {
     return { valid: false, reason: 'صيغة مفتاح التفعيل غير صحيحة (يجب أن يبدأ بـ GX2.)' };
@@ -164,7 +164,7 @@ export function buildAdminWhatsAppUrl({ deviceId, serial, routerName }) {
     `الراوتر: ${routerName || 'MikroTik'}`,
     `Device ID: ${deviceId || '---'}`,
     `Serial / Software ID: ${serial || '---'}`,
-    'أرغب بتفعيل النسخة الكاملة لإلغاء حد 100 كرت.',
+    'أرغب بتفعيل النسخة الكاملة للبرنامج.',
   ].join('\n');
   return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
 }
