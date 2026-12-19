@@ -1,153 +1,328 @@
 import state from '../../core/state.js';
 import { getSecret, setSecret } from '../../core/storage.js';
 import { toastSuccess, toastError, toastInfo } from '../../ui/toast.js';
-import { CHARSETS, LIMITS } from '../../config/constants.js';
-import { generateBatchAsync, buildRsc, buildCsv } from './generator-logic.js';
-import QRCode from 'qrcode';
-import { getDefaultDesign, getDesignForProfile, hasDesign, computeA4Layout, buildHotspotLoginUrl } from '../../core/design-store.js';
+import { CHARSETS } from '../../config/constants.js';
+import { generateBatch, generateBatchFast, buildRsc, buildCsv } from './generator-logic.js';
+import { getDefaultDesign, getDesignForProfile } from '../../core/design-store.js';
+import { renderCard, renderAllA4Pages } from '../../core/card-renderer.js';
 import { createProgressOverlay, sleep } from './progress-overlay.js';
-import { pickSaveLocation, generateFastPDF, saveToHandle, downloadPDF } from './pdf-builder.js';
-import { loadPosPoints, savePosPoints, loadAssignments, saveAssignments, loadPayments, savePayments, getPosFinancials, getNextSerialStart, generateBatchCode } from '../../core/sales-store.js';
-import { generatePosReceiptPDF } from '../dashboard/pos-receipt-pdf.js';
+import { generatePDFFromHTML, downloadPDF } from './pdf-builder.js';
+import { createIcons, icons } from 'lucide';
 
-var currentCards = [];
-var currentProfile = null;
-var currentDesign = null;
+let currentCards = [];
+let currentProfile = null;
+let currentDesign = null;
 
-// ============ CARD RENDERER ============
-function renderCard(card, idx, profile, design, fillGrid) {
-  if (!design) design = getDefaultDesign();
-  if (!profile) profile = { name: 'باقة', price: 0 };
-  var scratchBg = design.scratchBgMode === 'custom' ? (design.scratchBgColor || '#0f172a') : (design.scratchBgMode === 'white' ? '#ffffff' : (design.scratchBgMode === 'silver' ? '#c0c0c0' : 'rgba(0,0,0,0.35)'));
-  var serialNum = (design.serialStart || 1) + idx - 1;
-  var sizeStyle = fillGrid ? 'width:100%;height:100%;' : ('width:' + design.width + 'px;height:' + design.height + 'px;');
+function esc(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
 
-  var h = '<div class="voucher-card" style="position:relative;' + sizeStyle + 'background:' + design.bgColor + ';color:' + design.fontColor + ';border:' + design.borderWidth + 'px ' + design.borderStyle + ' ' + design.borderColor + ';border-radius:' + design.borderRadius + 'px;overflow:hidden;font-family:system-ui,sans-serif;box-sizing:border-box;">';
-
-  if (design.bgImage) {
-    h += '<img src="' + design.bgImage + '" style="position:absolute;top:0;left:0;width:100%;height:100%;object-fit:' + (design.bgFitMode || 'fill') + ';z-index:0;" />';
+async function loadPosPoints() {
+  for (const key of ['pos_points_v1', 'posPoints']) {
+    try {
+      const v = await getSecret(key);
+      if (Array.isArray(v) && v.length) return v;
+    } catch (e) {}
   }
+  return [];
+}
 
-  if (!design.bgOnly && !design.bgImage) {
-    h += '<div style="position:absolute;top:0;left:0;right:0;height:3px;background:#4285f4;z-index:1;"></div>';
-  }
-
-  h += '<div style="position:absolute;top:0;left:0;right:0;bottom:0;z-index:1;padding:' + design.padding + 'px;display:flex;flex-direction:column;box-sizing:border-box;">';
-
-  if (!design.bgOnly) {
-    h += '<div style="display:flex;justify-content:space-between;font-size:' + Math.max(6, design.fontSize - 2) + 'px;opacity:0.85;margin-top:2px;">';
-    if (design.showNet) h += '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%;">' + design.netName + '</span>';
-    if (design.showSerial) h += '<span style="font-family:monospace;font-size:' + Math.max(6, design.fontSize - 3) + 'px;">#' + serialNum + '</span>';
-    h += '</div>';
-    if (design.showProfile && profile.name) {
-      h += '<div style="margin-top:2px;font-weight:bold;font-size:' + design.fontSize + 'px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + profile.name + '</div>';
-    }
-  }
-
-  // Scratch
-  var sw = design.scratchW, sh = design.scratchH;
-  h += '<div style="position:absolute;left:' + design.scratchX + '%;top:' + design.scratchY + '%;transform:translate(-50%,-50%);width:' + sw + '%;height:' + sh + '%;background:' + scratchBg + ';border:1px dashed rgba(251,191,36,0.7);border-radius:' + (design.scratchRadius ?? 6) + 'px;display:flex;flex-direction:column;justify-content:center;align-items:center;z-index:2;">';
-
-  if (design.scratchCover) {
-    h += '<div style="font-size:' + Math.max(6, design.scratchFontSize - 3) + 'px;letter-spacing:1px;color:#999;">✦ SCRATCH ✦</div>';
+export function renderGenerator() {
+  const profiles = state.get('profiles') || [];
+  let opts = '';
+  if (!profiles.length) {
+    opts = '<option value="">⚠ لا توجد باقات — أضف باقة أولاً</option>';
   } else {
-    if (design.scratchShowUser) {
-      h += '<div style="font-family:monospace;font-weight:bold;font-size:' + design.scratchFontSize + 'px;color:' + design.scratchTextColor + ';line-height:1;white-space:nowrap;">' + card.username + '</div>';
-    }
-    if (design.scratchShowPass && design.showPass && card.password) {
-      h += '<div style="font-family:monospace;font-size:' + Math.max(7, design.scratchFontSize - 2) + 'px;color:' + design.scratchTextColor + ';opacity:0.85;line-height:1;margin-top:1px;white-space:nowrap;">P: ' + card.password + '</div>';
+    for (const p of profiles) {
+      opts += '<option value="' + esc(p.id) + '">' + esc(p.name) + (p.design ? ' 🎨' : '') + '</option>';
     }
   }
+
+  let h = '<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 fade-in">';
+  h += '<div class="lg:col-span-5 glass-card-strong rounded-2xl p-5 space-y-3">';
+  h += '<h3 class="font-bold text-base flex items-center gap-2"><i data-lucide="wand-2" class="w-4 h-4 text-cyan-400"></i> توليد الكروت</h3>';
+  h += '<form id="gen-form" class="space-y-3">';
+  h += '<div><label class="block text-xs mb-1 text-slate-400">الباقة</label>';
+  h += '<select id="gen-profile" class="w-full px-3 py-2 rounded-xl glass-input text-sm">' + opts + '</select></div>';
+  h += '<div id="design-preview-area" class="p-2 rounded-xl bg-black/30 border border-white/10 min-h-[90px] flex items-center justify-center"><span class="text-slate-500 text-xs">اختر باقة للمعاينة</span></div>';
+  h += '<div class="grid grid-cols-2 gap-2">';
+  h += '<div><label class="block text-[10px] text-slate-400 mb-1">العدد</label>';
+  h += '<input id="gen-qty" type="number" value="51" min="1" max="5000" class="w-full px-2 py-1.5 rounded-lg glass-input text-sm text-left" dir="ltr" /></div>';
+  h += '<div><label class="block text-[10px] text-slate-400 mb-1">البادئة</label>';
+  h += '<input id="gen-prefix" type="text" placeholder="اختياري" class="w-full px-2 py-1.5 rounded-lg glass-input text-sm text-left" dir="ltr" /></div>';
   h += '</div>';
-
-  if (design.showQr) {
-    var qrSz = Math.max(18, Math.round((design.qrSize || 38) * (design.width / 253)));
-    var qrUrl = buildHotspotLoginUrl(design, card);
-    h += '<div style="position:absolute;left:' + (design.qrX ?? 14) + '%;top:' + (design.qrY ?? 50) + '%;transform:translate(-50%,-50%);width:' + qrSz + 'px;height:' + qrSz + 'px;background:#ffffff;padding:2px;border-radius:3px;z-index:3;box-sizing:border-box;"><img data-qr-url="' + qrUrl.replace(/"/g, '&quot;') + '" style="width:100%;height:100%;display:block;" /></div>';
-  }
-
-  if (!design.bgOnly) {
-    h += '<div style="margin-top:auto;display:flex;justify-content:space-between;align-items:flex-end;font-size:' + Math.max(6, design.fontSize - 2) + 'px;opacity:0.9;">';
-    if (design.showPrice && profile.price) h += '<span style="font-weight:bold;color:#22d3ee;">' + profile.price + ' ريال</span>';
-    if (design.showFooter) h += '<span style="font-size:' + Math.max(5, design.fontSize - 3) + 'px;">' + design.loginUrl + '</span>';
-    h += '</div>';
-  }
-
+  h += '<div><label class="block text-[10px] text-slate-400 mb-1">طريقة الدخول</label>';
+  h += '<select id="gen-auth" class="w-full px-2 py-1.5 rounded-lg glass-input text-sm">';
+  h += '<option value="separate" selected>اسم + كلمة مرور</option>';
+  h += '<option value="same">اسم = كلمة مرور</option>';
+  h += '<option value="user_only">اسم فقط</option></select></div>';
+  h += '<div class="grid grid-cols-2 gap-2">';
+  h += '<div><label class="block text-[10px] text-slate-400 mb-1">طول المستخدم</label>';
+  h += '<input id="gen-ulen" type="number" value="10" min="3" max="24" class="w-full px-2 py-1.5 rounded-lg glass-input text-sm text-left" dir="ltr" /></div>';
+  h += '<div><label class="block text-[10px] text-slate-400 mb-1">طول المرور</label>';
+  h += '<input id="gen-plen" type="number" value="8" min="3" max="24" class="w-full px-2 py-1.5 rounded-lg glass-input text-sm text-left" dir="ltr" /></div>';
+  h += '</div>';
+  h += '<div class="grid grid-cols-2 gap-2">';
+  h += '<div><label class="block text-[10px] text-slate-400 mb-1">نوع المستخدم</label>';
+  h += '<select id="gen-charset" class="w-full px-2 py-1.5 rounded-lg glass-input text-xs">';
+  h += '<option value="alnum_upper" selected>حروف وأرقام</option>';
+  h += '<option value="num">أرقام</option></select></div>';
+  h += '<div><label class="block text-[10px] text-slate-400 mb-1">نوع المرور</label>';
+  h += '<select id="gen-pcharset" class="w-full px-2 py-1.5 rounded-lg glass-input text-xs">';
+  h += '<option value="alnum_upper" selected>حروف وأرقام</option>';
+  h += '<option value="num">أرقام</option></select></div>';
+  h += '</div>';
+  h += '<div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-400/30 space-y-2">';
+  h += '<div class="text-[11px] font-bold text-emerald-300">🏪 ربط الدفعة</div>';
+  h += '<div><label class="block text-[10px] text-slate-400 mb-1">نقطة البيع</label>';
+  h += '<select id="gen-pos" class="w-full px-2 py-1.5 rounded-lg glass-input text-sm"><option value="">— الشبكة الرئيسية —</option></select></div>';
+  h += '<div class="grid grid-cols-2 gap-2">';
+  h += '<div><label class="block text-[10px] text-slate-400 mb-1">الدفع</label>';
+  h += '<select id="gen-pay" class="w-full px-2 py-1.5 rounded-lg glass-input text-sm">';
+  h += '<option value="cash">نقداً</option><option value="deferred">آجل</option><option value="wallet">محفظة</option></select></div>';
+  h += '<div><label class="block text-[10px] text-slate-400 mb-1">اسم الدافع</label>';
+  h += '<input id="gen-pay-name" type="text" placeholder="اختياري" class="w-full px-2 py-1.5 rounded-lg glass-input text-sm" /></div>';
   h += '</div></div>';
+  h += '<button type="submit" id="btn-generate" class="w-full py-3 rounded-xl text-sm font-semibold gemini-btn mt-2">🚀 توليد + حفظ PDF</button>';
+  h += '<p class="text-[10px] text-center text-slate-500">سيُحفظ PDF في مجلد Download</p>';
+  h += '</form></div>';
+
+  h += '<div class="lg:col-span-7 glass-card rounded-2xl p-5 flex flex-col h-[650px]">';
+  h += '<div class="flex items-center justify-between mb-3 pb-2 border-b border-white/10">';
+  h += '<h3 class="font-bold text-base">الكروت (<span id="gen-count">0</span>)</h3>';
+  h += '<span class="text-[10px] text-slate-400" id="gen-meta">جاهز للتوليد</span></div>';
+  h += '<div class="flex-1 overflow-auto rounded-xl border border-white/10 bg-black/20">';
+  h += '<table class="w-full text-xs text-right">';
+  h += '<thead class="sticky top-0 bg-[var(--bg-surface-strong)] border-b border-white/10 text-slate-400">';
+  h += '<tr><th class="py-2 px-3">#</th><th class="py-2 px-3">المستخدم</th><th class="py-2 px-3">المرور</th></tr>';
+  h += '</thead><tbody id="gen-tbody" class="divide-y divide-white/5">';
+  h += '<tr><td colspan="3" class="text-center py-8 text-slate-500">لم يتم التوليد بعد</td></tr>';
+  h += '</tbody></table></div></div>';
+  h += '</div>';
   return h;
 }
 
-export function renderA4Pages(cards, profile, design) {
-  var layout = computeA4Layout(design);
-  var perPage = layout.perPage;
-  var totalPages = Math.ceil(cards.length / perPage) || 1;
-  var html = '';
+export function initGenerator() {
+  const $ = (id) => document.getElementById(id);
+  const profileSel = $('gen-profile');
+  const previewArea = $('design-preview-area');
+  const tbody = $('gen-tbody');
+  const countLabel = $('gen-count');
+  const metaLabel = $('gen-meta');
 
-  for (var p = 0; p < totalPages; p++) {
-    html += '<div class="a4-page" style="width:210mm;height:297mm;padding:' + layout.pagePaddingMm + 'mm;background:#ffffff;box-sizing:border-box;page-break-after:always;">';
-    html += '<div style="display:grid;grid-template-columns:repeat(' + layout.cols + ', ' + layout.cardWMm + 'mm);grid-template-rows:repeat(' + layout.rows + ', ' + layout.cardHMm + 'mm);gap:' + layout.gapMm + 'mm;width:100%;height:100%;justify-content:center;align-content:start;">';
-    var start = p * perPage;
-    var end = Math.min(start + perPage, cards.length);
-    for (var i = start; i < end; i++) {
-      html += renderCard(cards[i], i + 1, profile, design, true);
+  (async function populatePos() {
+    try {
+      const points = await loadPosPoints();
+      const posSel = $('gen-pos');
+      if (posSel && points.length) {
+        points.forEach(p => {
+          const o = document.createElement('option');
+          o.value = p.id;
+          o.textContent = p.pointName || p.name || 'نقطة';
+          posSel.appendChild(o);
+        });
+      }
+    } catch (e) { console.warn('POS:', e); }
+  })();
+
+  function updatePreview() {
+    const pid = profileSel.value;
+    const profiles = state.get('profiles') || [];
+    const profile = profiles.find(p => p.id === pid);
+    if (!profile) {
+      previewArea.innerHTML = '<span class="text-slate-500 text-xs">اختر باقة للمعاينة</span>';
+      currentDesign = null;
+      currentProfile = null;
+      return;
     }
-    html += '</div></div>';
+    currentProfile = profile;
+    currentDesign = getDesignForProfile(pid);
+    const sample = { username: 'GX-000000', password: '0000' };
+    try {
+      previewArea.innerHTML = '<div style="display:flex;justify-content:center;padding:4px;">' +
+        renderCard(sample, 1, profile, currentDesign) + '</div>';
+    } catch (e) {
+      previewArea.innerHTML = '<span class="text-slate-500 text-xs">المعاينة غير متاحة</span>';
+    }
   }
-  return html;
-}
 
-function renderMiniPreview(card, profile, design) {
-  var miniDesign = Object.assign({}, design, { width: 180, height: 46, fontSize: 7, scratchFontSize: 8 });
-  return '<div style="display:flex;justify-content:center;padding:4px;">' + renderCard(card, 1, profile, miniDesign, false) + '</div>';
-}
+  profileSel.addEventListener('change', updatePreview);
+  if (profileSel.value) updatePreview();
 
-// ============ MAIN RENDER ============
-export function renderGenerator(opts = {}) {
-  var allProfiles = state.get('profiles') || [];
-  var gMode = opts.mode || 'all';
-  var profiles = allProfiles.filter(function(p) {
-    var sys = String(p.system || '').toLowerCase();
-    if (gMode === 'userman') return sys.includes('userman');
-    if (gMode === 'hotspot') return sys.includes('hotspot');
-    return true;
+  $('gen-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!currentProfile) { toastError('اختر باقة أولاً'); return; }
+    const qty = Number($('gen-qty').value);
+    if (!qty || qty < 1 || qty > 5000) { toastError('العدد يجب أن يكون بين 1 و 5000'); return; }
+    const price = Number(currentProfile.price) || 0;
+    const totalValue = qty * price;
+    const posSel = $('gen-pos');
+    const posId = posSel ? posSel.value : '';
+    const posName = posSel && posSel.selectedIndex > 0
+      ? posSel.options[posSel.selectedIndex].textContent
+      : 'الشبكة الرئيسية';
+
+    const msg = 'تأكيد التوليد\n\n' +
+      'الباقة: ' + currentProfile.name + '\n' +
+      'العدد: ' + qty + ' كرت\n' +
+      'السعر: ' + price + ' ريال/كرت\n' +
+      'القيمة الإجمالية: ' + totalValue + ' ريال\n' +
+      'نقطة البيع: ' + posName + '\n\n' +
+      'هل تريد المتابعة؟';
+
+    if (!confirm(msg)) {
+      toastInfo('تم إلغاء عملية التوليد');
+      return;
+    }
+
+    await runGeneration({ qty, posId, posName, totalValue });
   });
-  if (profiles.length === 0) profiles = allProfiles;
-  state.set('generatorForceMode', gMode === 'all' ? null : gMode);
-  var opts = '';
-  if (profiles.length === 0) {
-    opts = '<option value="">⚠ لا توجد باقات - أضف باقة أولاً</option>';
-  } else {
-    for (var i = 0; i < profiles.length; i++) {
-      var p = profiles[i];
-      var mark = p.design ? ' 🎨' : ' (بلا تصميم)';
-      opts += '<option value="' + p.id + '">' + p.name + mark + '</option>';
+
+  async function runGeneration(opts) {
+    const { qty, posId, posName } = opts;
+    const overlay = createProgressOverlay();
+    overlay.setTitle('جارٍ التوليد...');
+    overlay.setIcon('⚡');
+    overlay.update(5, 'توليد ' + qty + ' كرت', '');
+    await sleep(200);
+
+    let cards;
+    try {
+      const userLen = Number($('gen-ulen').value) || 10;
+      const passLen = Number($('gen-plen').value) || 8;
+      const authMode = $('gen-auth').value;
+      const charset = CHARSETS[$('gen-charset').value];
+      const passCharset = CHARSETS[$('gen-pcharset').value];
+      const prefix = ($('gen-prefix').value || '').trim();
+
+      if (typeof generateBatchFast === 'function') {
+        cards = await generateBatchFast({
+          qty, userLen, passLen, authMode, charset, passCharset, prefix,
+          onProgress: (done, total) => overlay.update(5 + (done / total) * 25, 'توليد ' + done + '/' + total, '')
+        });
+      } else {
+        cards = generateBatch({ qty, userLen, passLen, authMode, charset, passCharset, prefix });
+      }
+    } catch (err) {
+      overlay.close();
+      toastError('فشل التوليد: ' + err.message);
+      return;
+    }
+
+    currentCards = cards;
+    overlay.update(32, 'حفظ الكروت...', cards.length + ' كرت');
+
+    try {
+      const now = Date.now();
+      const newVouchers = cards.map((c, i) => ({
+        id: 'v_' + now + '_' + i + '_' + Math.floor(Math.random() * 9999),
+        username: c.username,
+        password: c.password || '',
+        profileId: currentProfile.id,
+        profileName: currentProfile.name,
+        price: Number(currentProfile.price) || 0,
+        dataLimit: currentProfile.limit || '',
+        validity: (currentProfile.days || 0) + 'd ' + (currentProfile.hours || 0) + 'h',
+        status: 'available',
+        posName: posName,
+        posId: posId || '',
+        createdAt: now,
+        updatedAt: now
+      }));
+
+      const existingV = await getSecret('network_vouchers_v1');
+      const mergedV = [...newVouchers, ...(Array.isArray(existingV) ? existingV : [])];
+      await setSecret('network_vouchers_v1', mergedV);
+      state.set('networkVouchers', mergedV);
+
+      const newCards = cards.map((c, i) => ({
+        id: 'card_' + now + '_' + i + '_' + Math.floor(Math.random() * 9999),
+        username: c.username,
+        password: c.password || '',
+        profileId: currentProfile.id,
+        profileName: currentProfile.name,
+        price: Number(currentProfile.price) || 0,
+        status: 'available',
+        posId: posId || '',
+        posName: posName,
+        createdAt: now
+      }));
+      const existingC = await getSecret('network_cards');
+      const mergedC = [...newCards, ...(Array.isArray(existingC) ? existingC : [])];
+      await setSecret('network_cards', mergedC);
+      state.set('networkCards', mergedC);
+
+      toastSuccess('✅ حُفظ ' + cards.length + ' كرت في السجلات');
+    } catch (err) {
+      console.error('[Save]', err);
+      toastError('فشل الحفظ: ' + err.message);
+    }
+
+    let rowsHtml = '';
+    const limit = Math.min(cards.length, 200);
+    for (let i = 0; i < limit; i++) {
+      rowsHtml += '<tr class="hover:bg-white/5">';
+      rowsHtml += '<td class="py-1.5 px-3 text-slate-500">' + (i + 1) + '</td>';
+      rowsHtml += '<td class="py-1.5 px-3 font-mono text-cyan-300 font-bold">' + esc(cards[i].username) + '</td>';
+      rowsHtml += '<td class="py-1.5 px-3 font-mono text-slate-300">' + esc(cards[i].password || '—') + '</td>';
+      rowsHtml += '</tr>';
+    }
+    tbody.innerHTML = rowsHtml;
+    countLabel.textContent = cards.length;
+    metaLabel.textContent = 'تم التوليد — ' + new Date().toLocaleTimeString('ar-EG');
+
+    overlay.update(35, 'بناء PDF...', 'الرجاء الانتظار');
+    overlay.setIcon('📄');
+
+    try {
+      const design = currentDesign || getDefaultDesign();
+      const batchInfo = { code: 'BATCH-' + Date.now(), profileName: currentProfile.name, distributorName: posName, createdAt: Date.now() };
+
+      let container = document.getElementById('print-container');
+      if (!container) {
+        container = document.createElement('div');
+        container.id = 'print-container';
+        container.style.cssText = 'position:fixed;left:-99999px;top:0;width:210mm;background:#fff;';
+        document.body.appendChild(container);
+      }
+
+      if (typeof renderAllA4Pages === 'function') {
+        container.innerHTML = renderAllA4Pages(cards, currentProfile, design, batchInfo);
+      } else {
+        const pages = [];
+        for (let i = 0; i < cards.length; i += 51) {
+          const slice = cards.slice(i, i + 51);
+          pages.push('<div class="a4-page" style="width:210mm;height:297mm;padding:2mm;background:#fff;box-sizing:border-box;page-break-after:always;"><div style="display:flex;flex-wrap:wrap;justify-content:center;gap:1mm;">' +
+            slice.map((c, j) => renderCard(c, i + j + 1, currentProfile, design)).join('') +
+            '</div></div>');
+        }
+        container.innerHTML = pages.join('');
+      }
+
+      const pdf = await generatePDFFromHTML(container, (idx, total) => {
+        overlay.update(40 + (idx / total) * 50, 'معالجة صفحة ' + (idx + 1) + '/' + total, '');
+      });
+
+      overlay.update(95, 'حفظ الملف...', '');
+      overlay.setIcon('💾');
+
+      const safeName = currentProfile.name.replace(/[^a-zA-Z0-9\u0600-\u06FF]/g, '-');
+      const filename = 'galaxy-cards-' + safeName + '-' + Date.now() + '.pdf';
+      downloadPDF(pdf, filename);
+
+      overlay.update(100, 'اكتمل بنجاح ✅', 'PDF جاهز في مجلد Download');
+      overlay.setIcon('✅');
+      toastSuccess('✅ تم تنزيل PDF في مجلد Download');
+
+      await sleep(2000);
+      overlay.close();
+    } catch (err) {
+      console.error('[PDF]', err);
+      overlay.close();
+      toastError('فشل بناء PDF: ' + err.message);
     }
   }
-
-  var h = '<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 fade-in">';
-
-  // LEFT: Form
-  h += '<div class="lg:col-span-5 glass-card-strong rounded-2xl p-5 space-y-3">';
-  h += '<h3 class="font-bold text-base flex items-center gap-2"><i data-lucide="wand-2" class="w-4 h-4 text-cyan-400"></i> توليد الكروت ورفعها</h3>';
-  h += '<form id="gen-form" class="space-y-3">';
-
-  // Profile
-  h += '<div><label class="block text-xs mb-1 text-slate-400">الباقة (التصميم يُحمّل تلقائياً)</label>';
-  h += '<select id="gen-profile" class="w-full px-3 py-2 rounded-xl glass-input text-sm">' + opts + '</select></div>';
-
-  // POS link + Batch/Payment Name
-  h += '<div class="grid grid-cols-2 gap-2">';
-  h += '<div><label class="block text-[10px] text-slate-400 mb-1">ربط بنقطة البيع (اختياري)</label><select id="gen-pos" class="w-full px-2 py-1.5 rounded-lg glass-input text-xs"><option value="">— الشبكة الرئيسية —</option></select></div>';
-  h += '<div><label class="block text-[10px] text-slate-400 mb-1">كود / اسم الدفعة (آلي)</label><div class="flex gap-1"><input id="gen-batch-name" type="text" value="' + generateBatchCode('BCH') + '" dir="ltr" class="w-full px-2 py-1.5 rounded-lg glass-input text-xs font-mono text-left" /><button type="button" id="btn-new-batch-code" class="px-2 py-1 rounded-lg bg-white/10 text-xs" title="توليد كود جديد">🔄</button></div></div>';
-  h += '</div>';
-  h += '<div class="grid grid-cols-2 gap-2">';
-  h += '<div><label class="block text-[10px] text-slate-400 mb-1">نوع التحصيل للنقطة</label><select id="gen-pay-method" class="w-full px-2 py-1.5 rounded-lg glass-input text-xs"><option value="credit">آجل (على الحساب)</option><option value="cash">نقد</option><option value="wallet">محفظة</option></select></div>';
-  h += '<div class="flex items-end pb-1"><label class="flex items-center gap-1.5 text-[10px] text-emerald-300 cursor-pointer"><input id="gen-auto-invoice" type="checkbox" checked class="w-3.5 h-3.5 accent-emerald-500" /> إصدار فاتورة PDF آلياً للنقطة</label></div>';
-  h += '</div>';
-  h += '<label class="flex items-center gap-2 text-[10px] text-cyan-300 cursor-pointer"><input id="gen-show-header" type="checkbox" checked class="w-3.5 h-3.5 accent-cyan-500" /> طباعة الترويسة (النقطة، الدفع، التاريخ) وترقيم الصفحات</label>';
-
-  // Live preview
-  h += '<div id="design-preview-area" class="p-2 rounded-xl bg-black/30 border border-white/10 min-h-[90px] flex flex-col items-center justify-center">';
+}0px] flex flex-col items-center justify-center">';
   h += '<span class="text-slate-500 text-xs">اختر باقة لعرض المعاينة</span>';
   h += '</div>';
 
