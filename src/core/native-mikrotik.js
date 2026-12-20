@@ -77,6 +77,25 @@ class NativeMikroTikClient {
     return Array.isArray(res?.reply) ? res.reply : [];
   }
 
+  async batchCommands(commands) {
+    if (!this.sessionId) {
+      throw new Error('الاتصال غير مفتوح');
+    }
+    if (!Array.isArray(commands) || commands.length === 0) return [];
+    if (typeof this.plugin.batchCommand === 'function') {
+      const res = await this.plugin.batchCommand({
+        sessionId: this.sessionId,
+        commands: commands.map((words) => (Array.isArray(words) ? words.map(String) : [])),
+      });
+      return Array.isArray(res?.replies) ? res.replies : [];
+    }
+    const out = [];
+    for (const words of commands) {
+      out.push(await this.command(words));
+    }
+    return out;
+  }
+
   close() {
     if (this.sessionId) {
       const sid = this.sessionId;
@@ -339,6 +358,26 @@ export function installNativeMikroTikBridge() {
             return { mode: 'userman', ...umResult, usermanVersion: umVer };
           }
           return { mode: 'hotspot', ...hsResult };
+        });
+      }
+
+      case '/api/mikrotik/power-action': {
+        return withClient(body, async (client) => {
+          const action = String(body.action || '').trim().toLowerCase();
+          if (action !== 'reboot' && action !== 'shutdown') {
+            throw new Error('أمر طاقة غير صالح');
+          }
+          const cmd = action === 'reboot' ? '/system/reboot' : '/system/shutdown';
+          try {
+            await client.command([cmd]);
+          } catch (e) {
+            // RouterOS closes the TCP socket immediately on reboot/shutdown — that's expected
+            const msg = String(e?.message || '').toLowerCase();
+            if (!msg.includes('closed') && !msg.includes('reset') && !msg.includes('eof') && !msg.includes('broken')) {
+              throw e;
+            }
+          }
+          return { action, status: 'sent' };
         });
       }
 

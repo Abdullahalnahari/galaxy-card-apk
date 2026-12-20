@@ -43,34 +43,18 @@ export function renderSystem() {
   `;
 }
 
-async function sendPowerCmd(cmd) {
+async function sendPowerAction(action) {
   const router = state.get('router') || {};
-  const isNative = Boolean(
-    window.Capacitor &&
-      (typeof window.Capacitor.isNativePlatform === 'function'
-        ? window.Capacitor.isNativePlatform()
-        : window.Capacitor.platform === 'android')
-  );
-
-  if (isNative && window.Capacitor.Plugins && window.Capacitor.Plugins.MikroTik) {
-    return window.Capacitor.Plugins.MikroTik.execute({
-      host: router.host,
-      port: Number(router.port || 8728),
-      user: router.user,
-      password: router.password || '',
-      useSsl: Boolean(router.ssl),
-      command: cmd,
-      args: {},
-    });
-  }
-
-  const res = await fetch('/api/mikrotik/command', {
+  const res = await fetch('/api/mikrotik/power-action', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ router, command: cmd, args: {} }),
+    body: JSON.stringify({ router, action }),
   });
-  if (!res.ok) throw new Error('تعذر تنفيذ الأمر');
-  return res.json();
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || 'تعذر تنفيذ الأمر');
+  }
+  return data;
 }
 
 export async function initSystem() {
@@ -102,7 +86,7 @@ export async function initSystem() {
   document.getElementById('btn-router-reboot')?.addEventListener('click', async () => {
     if (!confirm('هل أنت متأكد من إعادة تشغيل الراوتر؟ سينقطع الاتصال مؤقتاً.')) return;
     try {
-      await sendPowerCmd('/system/reboot');
+      await sendPowerAction('reboot');
       toastSuccess('تم إرسال أمر إعادة التشغيل للراوتر');
     } catch (err) {
       toastError('فشل إعادة التشغيل: ' + (err.message || err));
@@ -112,7 +96,7 @@ export async function initSystem() {
   document.getElementById('btn-router-shutdown')?.addEventListener('click', async () => {
     if (!confirm('تحذير: سيتم إيقاف تشغيل الراوتر بالكامل ولن يعود إلا بتشغيله يدوياً! هل أنت متأكد؟')) return;
     try {
-      await sendPowerCmd('/system/shutdown');
+      await sendPowerAction('shutdown');
       toastSuccess('تم إرسال أمر إيقاف التشغيل للراوتر');
     } catch (err) {
       toastError('فشل إيقاف التشغيل: ' + (err.message || err));

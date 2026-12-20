@@ -124,7 +124,7 @@ export function renderGenerator(opts = {}) {
   } else {
     for (var i = 0; i < profiles.length; i++) {
       var p = profiles[i];
-      var mark = p.design ? ' 🎨' : ' (بلا تصميم)';
+      var mark = hasDesign(p.id) ? ' 🎨' : ' (بلا تصميم)';
       opts += '<option value="' + p.id + '">' + p.name + mark + '</option>';
     }
   }

@@ -70,7 +70,7 @@ export async function addHotspotUsersBatch(client, cards, profile) {
   let skipped = 0;
   const errors = [];
 
-  for (const c of cards) {
+  const cmds = cards.map((c) => {
     const args = [
       '/ip/hotspot/user/add',
       '=name=' + String(c.username),
@@ -79,14 +79,33 @@ export async function addHotspotUsersBatch(client, cards, profile) {
       '=comment=galaxy-card',
     ];
     if (timeStr) args.push('=limit-uptime=' + timeStr);
-    if (transferBytes) args.push('=limit-bytes-total=' + transferBytes);
+    if (transferBytes > 0) args.push('=limit-bytes-total=' + transferBytes);
+    return args;
+  });
 
-    const res = await client.command(args);
+  if (typeof client.batchCommands === 'function' && cmds.length > 0) {
+    const replies = await client.batchCommands(cmds);
+    for (let i = 0; i < replies.length; i++) {
+      const res = replies[i] || [];
+      const trap = res.find((r) => r.type === '!trap');
+      if (trap) {
+        const msg = trap.attrs?.message || '';
+        if (msg.includes('already exists') || msg.includes('already have user')) skipped++;
+        else errors.push(cards[i].username + ': ' + msg);
+      } else {
+        added++;
+      }
+    }
+    return { added, skipped, errors };
+  }
+
+  for (let i = 0; i < cmds.length; i++) {
+    const res = await client.command(cmds[i]);
     const trap = res.find((r) => r.type === '!trap');
     if (trap) {
-      const msg = trap.attrs.message || '';
-      if (msg.includes('already exists')) skipped++;
-      else errors.push(c.username + ': ' + msg);
+      const msg = trap.attrs?.message || '';
+      if (msg.includes('already exists') || msg.includes('already have user')) skipped++;
+      else errors.push(cards[i].username + ': ' + msg);
     } else {
       added++;
     }
@@ -274,6 +293,72 @@ export async function addUserManUsersBatch(client, cards, profile, customer = 'a
   let skipped = 0;
   const errors = [];
 
+  if (typeof client.batchCommands === 'function' && cards.length > 0) {
+    // Batch 1: add all users in ONE native Java round-trip
+    const addCmds = cards.map((c) => {
+      const username = String(c.username);
+      const password = String(c.password || c.username);
+      if (ver === 6) {
+        return [
+          '/tool/user-manager/user/add',
+          '=customer=' + customer,
+          '=username=' + username,
+          '=password=' + password,
+          '=shared-users=' + shared,
+          '=comment=galaxy-card',
+        ];
+      }
+      return [
+        '/user-manager/user/add',
+        '=name=' + username,
+        '=password=' + password,
+        '=shared-users=' + shared,
+        '=comment=galaxy-card',
+      ];
+    });
+
+    const addReplies = await client.batchCommands(addCmds);
+    const createdUsers = [];
+    for (let i = 0; i < addReplies.length; i++) {
+      const username = String(cards[i].username);
+      const res = addReplies[i] || [];
+      const trap = res.find((r) => r.type === '!trap');
+      if (trap) {
+        const msg = trap.attrs?.message || '';
+        if (msg.includes('already exists')) skipped++;
+        else errors.push(username + ': ' + msg);
+      } else {
+        createdUsers.push(username);
+      }
+    }
+
+    // Batch 2: activate profile for all newly created users in ONE native Java round-trip
+    if (createdUsers.length > 0) {
+      const actCmds = createdUsers.map((username) =>
+        ver === 6
+          ? [
+              '/tool/user-manager/user/create-and-activate-profile',
+              '=numbers=' + username,
+              '=customer=' + customer,
+              '=profile=' + pname,
+            ]
+          : [
+              '/user-manager/user-profile/add',
+              '=user=' + username,
+              '=profile=' + pname,
+            ]
+      );
+      const actReplies = await client.batchCommands(actCmds);
+      for (let i = 0; i < actReplies.length; i++) {
+        const res = actReplies[i] || [];
+        const actTrap = res.find((r) => r.type === '!trap');
+        if (actTrap) errors.push(createdUsers[i] + ' (تفعيل الباقة): ' + (actTrap.attrs?.message || ''));
+        added++;
+      }
+    }
+    return { added, skipped, errors };
+  }
+
   for (const c of cards) {
     const username = String(c.username);
     const password = String(c.password || c.username);
@@ -324,78 +409,11 @@ export async function addUserManUsersBatch(client, cards, profile, customer = 'a
         '=profile=' + pname,
       ]);
       const actTrap = actRes.find((r) => r.type === '!trap');
-      if (actTrap) errors.push(username + ' (تفعيل الباقة): ' + (actTrap.attrs?.message || ''));
+      if (actTrap) errors.push(username + ' (تفعيل الباقة v7): ' + (actTrap.attrs?.message || ''));
       added++;
     }
   }
-
-  return { added, skipped, errors, usermanVersion: ver };
-}
-
-/* ==================== FETCH USER MANAGER PROFILES (v6 + v7) ==================== */
-
-function parseMikrotikDuration(val) {
-  if (!val) return { days: 0, hours: 0 };
-  const s = String(val).trim();
-  let days = 0;
-  let hours = 0;
-  const wMatch = s.match(/(\d+)w/);
-  if (wMatch) days += Number(wMatch[1]) * 7;
-  const dMatch = s.match(/(\d+)d/);
-  if (dMatch) days += Number(dMatch[1]);
-  const hMatch = s.match(/(\d+)h/);
-  if (hMatch) hours += Number(hMatch[1]);
-  const clockMatch = s.match(/(\d+):(\d+):(\d+)/);
-  if (clockMatch) {
-    hours += Number(clockMatch[1]);
-  }
-  days += Math.floor(hours / 24);
-  hours = hours % 24;
-  return { days, hours };
-}
-
-function parseMikrotikDataLimit(val) {
-  if (!val) return { limitVal: 0, limitUnit: 'UNLIMITED', limit: 'UNLIMITED' };
-  const s = String(val).trim();
-  if (!s || s === '0' || s.toLowerCase() === 'unlimited') {
-    return { limitVal: 0, limitUnit: 'UNLIMITED', limit: 'UNLIMITED' };
-  }
-  let bytes = 0;
-  if (/^\d+$/.test(s)) {
-    bytes = Number(s);
-  } else {
-    const m = s.match(/^([\d.]+)\s*([kKmMgGtT])?/);
-    if (m) {
-      const n = Number(m[1]);
-      const u = (m[2] || '').toUpperCase();
-      if (u === 'K') bytes = n * 1024;
-      else if (u === 'M') bytes = n * 1024 * 1024;
-      else if (u === 'G') bytes = n * 1024 * 1024 * 1024;
-      else if (u === 'T') bytes = n * 1024 * 1024 * 1024 * 1024;
-      else bytes = n;
-    }
-  }
-  if (bytes <= 0) return { limitVal: 0, limitUnit: 'UNLIMITED', limit: 'UNLIMITED' };
-  const gb = bytes / (1024 * 1024 * 1024);
-  if (gb >= 1 && Number.isInteger(Math.round(gb * 100) / 100)) {
-    const v = Math.round(gb * 100) / 100;
-    return { limitVal: v, limitUnit: 'GB', limit: v + ' GB' };
-  }
-  const mb = Math.max(1, Math.round(bytes / (1024 * 1024)));
-  return { limitVal: mb, limitUnit: 'MB', limit: mb + ' MB' };
-}
-
-function formatMikrotikRate(val) {
-  if (!val) return '';
-  const s = String(val).trim();
-  if (!s || s === '0') return '';
-  if (/[kKmMgG]$/.test(s)) return s;
-  const bps = Number(s);
-  if (!Number.isFinite(bps) || bps <= 0) return s;
-  if (bps >= 1000000 && bps % 1000000 === 0) return (bps / 1000000) + 'M';
-  if (bps >= 1024 * 1024 && bps % (1024 * 1024) === 0) return (bps / (1024 * 1024)) + 'M';
-  if (bps >= 1000000) return Math.round(bps / 1000000) + 'M';
-  return Math.max(1, Math.round(bps / 1000)) + 'k';
+  return { added, skipped, errors };
 }
 
 export async function fetchUserManProfiles(client) {

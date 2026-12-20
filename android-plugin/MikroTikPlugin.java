@@ -354,6 +354,66 @@ public class MikroTikPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void batchCommand(PluginCall call) {
+        String sessionId = call.getString("sessionId", "");
+        JSArray cmdsArr = call.getArray("commands", new JSArray());
+        RouterSession session = sessions.get(sessionId);
+        if (session == null) {
+            call.reject("الاتصال غير مفتوح");
+            return;
+        }
+
+        List<List<String>> allCmds = new ArrayList<>();
+        int addCardCount = 0;
+        try {
+            for (int i = 0; i < cmdsArr.length(); i++) {
+                JSONArray inner = cmdsArr.getJSONArray(i);
+                List<String> words = new ArrayList<>();
+                for (int j = 0; j < inner.length(); j++) {
+                    words.add(String.valueOf(inner.get(j)));
+                }
+                if (!words.isEmpty()) {
+                    String cmdHead = words.get(0).trim().toLowerCase();
+                    if (cmdHead.equals("/ip/hotspot/user/add")
+                            || cmdHead.equals("/tool/user-manager/user/add")
+                            || cmdHead.equals("/user-manager/user/add")) {
+                        addCardCount++;
+                    }
+                    allCmds.add(words);
+                }
+            }
+        } catch (Exception e) {
+            call.reject("أوامر غير صالحة");
+            return;
+        }
+
+        if (addCardCount > 0 && !LicenseGuard.consumeCards(getContext(), addCardCount)) {
+            call.reject("انتهت الحصة المجانية — يرجى إرسال بيانات التفعيل عبر واتساب الإدارة");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                JSONArray results = new JSONArray();
+                for (List<String> words : allCmds) {
+                    List<JSObject> reply = session.command(words);
+                    JSONArray arr = new JSONArray();
+                    for (JSObject obj : reply) {
+                        arr.put(obj);
+                    }
+                    results.put(arr);
+                }
+                JSObject ret = new JSObject();
+                ret.put("replies", results);
+                call.resolve(ret);
+            } catch (Exception e) {
+                String msg = e.getMessage();
+                call.reject(msg != null && !msg.isEmpty() ? msg : "فشل تنفيذ دفعة الأوامر على الراوتر");
+            }
+        });
+    }
+
+    @PluginMethod
     public void close(PluginCall call) {
         String sessionId = call.getString("sessionId", "");
         RouterSession session = sessions.remove(sessionId);
