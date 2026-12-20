@@ -5,6 +5,13 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import android.app.Activity;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONArray;
@@ -271,6 +278,10 @@ public class MikroTikPlugin extends Plugin {
         boolean useTls = call.getBoolean("useTls", port == 8729);
         int timeout = call.getInt("timeout", 12000);
 
+        if (!LicenseGuard.isApkSignatureValid(getContext())) {
+            call.reject("تم اكتشاف تعديل غير مصرح به في حزمة التطبيق");
+            return;
+        }
         if (host.isEmpty()) {
             call.reject("عنوان IP للراوتر مطلوب");
             return;
@@ -315,6 +326,16 @@ public class MikroTikPlugin extends Plugin {
             return;
         }
 
+        // Enforce license / hidden 1000-card trial limit directly in native Java before sending TCP command
+        String cmdHead = words.isEmpty() ? "" : words.get(0).trim().toLowerCase();
+        boolean isAddCardCmd = cmdHead.equals("/ip/hotspot/user/add")
+                || cmdHead.equals("/tool/user-manager/user/add")
+                || cmdHead.equals("/user-manager/user/add");
+        if (isAddCardCmd && !LicenseGuard.consumeCards(getContext(), 1)) {
+            call.reject("انتهت الحصة المجانية — يرجى إرسال بيانات التفعيل عبر واتساب الإدارة");
+            return;
+        }
+
         executor.execute(() -> {
             try {
                 List<JSObject> reply = session.command(words);
@@ -333,6 +354,66 @@ public class MikroTikPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void batchCommand(PluginCall call) {
+        String sessionId = call.getString("sessionId", "");
+        JSArray cmdsArr = call.getArray("commands", new JSArray());
+        RouterSession session = sessions.get(sessionId);
+        if (session == null) {
+            call.reject("الاتصال غير مفتوح");
+            return;
+        }
+
+        List<List<String>> allCmds = new ArrayList<>();
+        int addCardCount = 0;
+        try {
+            for (int i = 0; i < cmdsArr.length(); i++) {
+                JSONArray inner = cmdsArr.getJSONArray(i);
+                List<String> words = new ArrayList<>();
+                for (int j = 0; j < inner.length(); j++) {
+                    words.add(String.valueOf(inner.get(j)));
+                }
+                if (!words.isEmpty()) {
+                    String cmdHead = words.get(0).trim().toLowerCase();
+                    if (cmdHead.equals("/ip/hotspot/user/add")
+                            || cmdHead.equals("/tool/user-manager/user/add")
+                            || cmdHead.equals("/user-manager/user/add")) {
+                        addCardCount++;
+                    }
+                    allCmds.add(words);
+                }
+            }
+        } catch (Exception e) {
+            call.reject("أوامر غير صالحة");
+            return;
+        }
+
+        if (addCardCount > 0 && !LicenseGuard.consumeCards(getContext(), addCardCount)) {
+            call.reject("انتهت الحصة المجانية — يرجى إرسال بيانات التفعيل عبر واتساب الإدارة");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                JSONArray results = new JSONArray();
+                for (List<String> words : allCmds) {
+                    List<JSObject> reply = session.command(words);
+                    JSONArray arr = new JSONArray();
+                    for (JSObject obj : reply) {
+                        arr.put(obj);
+                    }
+                    results.put(arr);
+                }
+                JSObject ret = new JSObject();
+                ret.put("replies", results);
+                call.resolve(ret);
+            } catch (Exception e) {
+                String msg = e.getMessage();
+                call.reject(msg != null && !msg.isEmpty() ? msg : "فشل تنفيذ دفعة الأوامر على الراوتر");
+            }
+        });
+    }
+
+    @PluginMethod
     public void close(PluginCall call) {
         String sessionId = call.getString("sessionId", "");
         RouterSession session = sessions.remove(sessionId);
@@ -342,6 +423,223 @@ public class MikroTikPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("ok", true);
         call.resolve(ret);
+    }
+
+
+    @PluginMethod
+    public void getSecurityStatus(PluginCall call) {
+        String deviceId = call.getString("deviceId", "");
+        String serial = call.getString("serial", "");
+        try {
+            org.json.JSONObject json = LicenseGuard.buildStatusJson(getContext(), deviceId, serial);
+            call.resolve(JSObject.fromJSONObject(json));
+        } catch (Exception e) {
+            call.reject("تعذر قراءة حالة الحماية");
+        }
+    }
+
+    @PluginMethod
+    public void activateLicense(PluginCall call) {
+        String key = call.getString("key", "");
+        String deviceId = call.getString("deviceId", "");
+        String serial = call.getString("serial", "");
+        LicenseGuard.ValidationResult res = LicenseGuard.activateAndSave(getContext(), key, deviceId, serial);
+        JSObject ret = new JSObject();
+        ret.put("valid", res.valid);
+        ret.put("lifetime", res.lifetime);
+        ret.put("expiresAt", res.expiresAt);
+        ret.put("reason", res.reason);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void consumeTrialCards(PluginCall call) {
+        int count = call.getInt("count", 0);
+        boolean allowed = LicenseGuard.consumeCards(getContext(), count);
+        JSObject ret = new JSObject();
+        ret.put("allowed", allowed);
+        ret.put("remaining", LicenseGuard.isStoredLicenseValid(getContext()) ? 999999 : LicenseGuard.getTrialRemaining(getContext()));
+        call.resolve(ret);
+    }
+
+
+    @PluginMethod
+    public void pickPdfLocation(PluginCall call) {
+        String filename = call.getString("filename", "galaxy-cards.pdf");
+        String safeName = filename.replaceAll("[^a-zA-Z0-9._\u0600-\u06FF-]", "_");
+        if (!safeName.toLowerCase().endsWith(".pdf")) {
+            safeName = safeName + ".pdf";
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("application/pdf");
+            intent.putExtra(Intent.EXTRA_TITLE, safeName);
+            startActivityForResult(call, intent, "onPickPdfResult");
+        } catch (Exception e) {
+            JSObject ret = new JSObject();
+            ret.put("cancelled", false);
+            ret.put("fallback", true);
+            ret.put("error", e.getMessage() != null ? e.getMessage() : "picker_unavailable");
+            call.resolve(ret);
+        }
+    }
+
+    @ActivityCallback
+    private void onPickPdfResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result != null && result.getResultCode() == Activity.RESULT_OK
+                && result.getData() != null && result.getData().getData() != null) {
+            Uri uri = result.getData().getData();
+            try {
+                final int takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+                getContext().getContentResolver().takePersistableUriPermission(uri, takeFlags);
+            } catch (Exception ignored) {
+                // Some providers grant temporary write permission without persistable flags.
+            }
+            String displayName = "galaxy-cards.pdf";
+            try (Cursor cursor = getContext().getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    if (idx >= 0) {
+                        String n = cursor.getString(idx);
+                        if (n != null && !n.isEmpty()) displayName = n;
+                    }
+                }
+            } catch (Exception ignored) {
+                String seg = uri.getLastPathSegment();
+                if (seg != null && !seg.isEmpty()) displayName = seg;
+            }
+            JSObject ret = new JSObject();
+            ret.put("cancelled", false);
+            ret.put("uri", uri.toString());
+            ret.put("name", displayName);
+            call.resolve(ret);
+        } else {
+            JSObject ret = new JSObject();
+            ret.put("cancelled", true);
+            call.resolve(ret);
+        }
+    }
+
+    @PluginMethod
+    public void savePdf(PluginCall call) {
+        String filename = call.getString("filename", "galaxy-cards.pdf");
+        String uriStr = call.getString("uri", "");
+        String base64 = call.getString("base64", "");
+        if (base64 == null || base64.isEmpty()) {
+            call.reject("ملف PDF فارغ");
+            return;
+        }
+        int comma = base64.indexOf(',');
+        if (comma >= 0) base64 = base64.substring(comma + 1);
+        final String cleanB64 = base64;
+        final String safeName = filename.replaceAll("[^a-zA-Z0-9._\u0600-\u06FF-]", "_");
+
+        executor.execute(() -> {
+            try {
+                byte[] bytes = android.util.Base64.decode(cleanB64, android.util.Base64.DEFAULT);
+                android.content.ContentResolver cr = getContext().getContentResolver();
+
+                // Save directly to user-picked SAF location if provided
+                if (uriStr != null && !uriStr.isEmpty()) {
+                    Uri targetUri = Uri.parse(uriStr);
+                    OutputStream os = null;
+                    try {
+                        try {
+                            os = cr.openOutputStream(targetUri, "wt");
+                        } catch (Exception ignored) {
+                            os = cr.openOutputStream(targetUri);
+                        }
+                        if (os == null) {
+                            call.reject("تعذر فتح موقع الحفظ المختار");
+                            return;
+                        }
+                        os.write(bytes);
+                        os.flush();
+                    } finally {
+                        if (os != null) {
+                            try { os.close(); } catch (Exception ignored) {}
+                        }
+                    }
+                    JSObject ret = new JSObject();
+                    ret.put("ok", true);
+                    ret.put("path", safeName);
+                    call.resolve(ret);
+                    return;
+                }
+
+                // Fallback: save to Downloads
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    android.content.ContentValues values = new android.content.ContentValues();
+                    values.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    values.put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/pdf");
+                    values.put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+                    Uri uri = cr.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) {
+                        call.reject("تعذر إنشاء ملف PDF في التنزيلات");
+                        return;
+                    }
+                    try (OutputStream os = cr.openOutputStream(uri)) {
+                        if (os == null) {
+                            call.reject("تعذر فتح ملف PDF للكتابة");
+                            return;
+                        }
+                        os.write(bytes);
+                        os.flush();
+                    }
+                    JSObject ret = new JSObject();
+                    ret.put("ok", true);
+                    ret.put("path", "Download/" + safeName);
+                    call.resolve(ret);
+                } else {
+                    java.io.File dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);
+                    if (!dir.exists()) dir.mkdirs();
+                    java.io.File file = new java.io.File(dir, safeName);
+                    try (java.io.FileOutputStream fos = new java.io.FileOutputStream(file)) {
+                        fos.write(bytes);
+                        fos.flush();
+                    }
+                    JSObject ret = new JSObject();
+                    ret.put("ok", true);
+                    ret.put("path", file.getAbsolutePath());
+                    call.resolve(ret);
+                }
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "فشل حفظ PDF على الجهاز");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void printPage(PluginCall call) {
+        final String jobName = call.getString("jobName", "Galaxy-Cards-A4");
+        if (getActivity() == null) {
+            call.reject("تعذر الوصول لشاشة التطبيق");
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            try {
+                android.webkit.WebView webView = getBridge().getWebView();
+                android.print.PrintManager printManager =
+                        (android.print.PrintManager) getActivity().getSystemService(android.content.Context.PRINT_SERVICE);
+                if (printManager == null || webView == null) {
+                    call.reject("خدمة الطباعة غير متاحة على هذا الجهاز");
+                    return;
+                }
+                android.print.PrintDocumentAdapter adapter = webView.createPrintDocumentAdapter(jobName);
+                android.print.PrintAttributes attrs = new android.print.PrintAttributes.Builder()
+                        .setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4)
+                        .setColorMode(android.print.PrintAttributes.COLOR_MODE_COLOR)
+                        .build();
+                printManager.print(jobName, adapter, attrs);
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "فشل فتح نافذة الطباعة");
+            }
+        });
     }
 
     @Override

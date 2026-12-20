@@ -364,6 +364,22 @@ function renderA4Pages(cards, profile) {
   return html;
 }
 
+async function triggerPrint(jobName) {
+  const cap = window.Capacitor;
+  const isNative = cap && (typeof cap.isNativePlatform === 'function' ? cap.isNativePlatform() : cap.platform === 'android');
+  const plugin = isNative ? cap.Plugins?.MikroTik : null;
+  if (plugin && typeof plugin.printPage === 'function') {
+    try {
+      await plugin.printPage({ jobName: jobName || 'Galaxy-Cards-A4' });
+      return;
+    } catch (err) {
+      toastError('فشل فتح الطباعة: ' + (err?.message || err));
+      return;
+    }
+  }
+  window.print();
+}
+
 function openA4Preview() {
   var batch = getCurrentCards();
   var layout = syncDesignLayout();
@@ -394,7 +410,7 @@ function openA4Preview() {
 
   hydrateQrImages(body);
   document.getElementById('modal-close').onclick = function() { modal.remove(); };
-  document.getElementById('modal-print').onclick = function() { window.print(); };
+  document.getElementById('modal-print').onclick = function() { triggerPrint('Galaxy-Cards-' + (batch.profile?.name || 'A4')); };
 }
 
 function syncControlsFromLayout(layout) {
@@ -667,7 +683,8 @@ export function initDesigner() {
       document.body.appendChild(container);
     }
     container.innerHTML = renderA4Pages(batch.cards, batch.profile);
-    window.print();
+    hydrateQrImages(container);
+    setTimeout(function() { triggerPrint('Galaxy-Cards-' + (batch.profile?.name || 'A4')); }, 120);
   });
 
   setupDrag();
