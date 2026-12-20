@@ -875,6 +875,15 @@ export async function hotspotAction(client, { action, id, data = {} }) {
     checkTrap(await client.command(['/ip/hotspot/user/reset-counters', '=.id=' + id]), 'تصفير عدادات اليوزر');
     return { ok: true };
   }
+  if (action === 'edit-user-profile') {
+    const cmd = ['/ip/hotspot/user/profile/set', '=.id=' + id];
+    if (data.shared !== undefined && String(data.shared).trim() !== '') cmd.push('=shared-users=' + String(data.shared).trim());
+    if (data.rate !== undefined) cmd.push('=rate-limit=' + String(data.rate).trim());
+    if (data.session !== undefined && String(data.session).trim() !== '') cmd.push('=session-timeout=' + String(data.session).trim());
+    if (data.keepalive !== undefined && String(data.keepalive).trim() !== '') cmd.push('=keepalive-timeout=' + String(data.keepalive).trim());
+    checkTrap(await client.command(cmd), 'تعديل بروفايل الهوتسبوت');
+    return { ok: true };
+  }
   if (action === 'edit-user') {
     const cmd = ['/ip/hotspot/user/set', '=.id=' + id];
     if (data.password !== undefined) cmd.push('=password=' + data.password);

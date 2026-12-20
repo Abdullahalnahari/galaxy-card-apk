@@ -453,6 +453,15 @@ export async function saveToHandle(pdf, fileHandle) {
   await writable.close();
 }
 
-export function downloadPDF(pdf, filename) {
+export async function downloadPDF(pdf, filename) {
+  const cap = globalThis.window?.Capacitor;
+  const isNative = cap && (typeof cap.isNativePlatform === 'function' ? cap.isNativePlatform() : cap.platform === 'android');
+  const plugin = isNative ? cap.Plugins?.MikroTik : null;
+  if (plugin && typeof plugin.savePdf === 'function') {
+    const dataUri = pdf.output('datauristring');
+    const res = await plugin.savePdf({ filename, base64: dataUri });
+    return res;
+  }
   pdf.save(filename);
+  return { ok: true, path: filename };
 }

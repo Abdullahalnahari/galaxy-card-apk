@@ -103,23 +103,44 @@ export async function saveDesignToProfile(profileId, design) {
   const profiles = state.get('profiles') || [];
   const idx = profiles.findIndex(p => p.id === profileId);
   if (idx === -1) throw new Error('الباقة غير موجودة');
-  profiles[idx] = Object.assign({}, profiles[idx], { design: Object.assign({}, design) });
+  const designCopy = Object.assign({}, design);
+  profiles[idx] = Object.assign({}, profiles[idx], { design: designCopy });
   state.set('profiles', profiles);
   await setSecret('custom_profiles', profiles);
+  try {
+    const nameKey = String(profiles[idx].name || '').trim().toLowerCase();
+    if (nameKey) localStorage.setItem('gx_design_by_name_' + nameKey, JSON.stringify(designCopy));
+    localStorage.setItem('gx_design_by_id_' + profileId, JSON.stringify(designCopy));
+  } catch (e) {
+    console.warn('[DesignStore] localStorage backup warning:', e);
+  }
   return true;
+}
+
+function loadBackupDesign(profile) {
+  if (!profile) return null;
+  try {
+    const nameKey = String(profile.name || '').trim().toLowerCase();
+    const raw = (nameKey && localStorage.getItem('gx_design_by_name_' + nameKey))
+      || (profile.id && localStorage.getItem('gx_design_by_id_' + profile.id));
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return null;
 }
 
 export function getDesignForProfile(profileId) {
   const profiles = state.get('profiles') || [];
   const p = profiles.find(x => x.id === profileId);
   if (p && p.design) return Object.assign({}, getDefaultDesign(), p.design);
+  const bkp = loadBackupDesign(p);
+  if (bkp) return Object.assign({}, getDefaultDesign(), bkp);
   return getDefaultDesign();
 }
 
 export function hasDesign(profileId) {
   const profiles = state.get('profiles') || [];
   const p = profiles.find(x => x.id === profileId);
-  return !!(p && p.design);
+  return !!(p && (p.design || loadBackupDesign(p)));
 }
 
 export function buildHotspotLoginUrl(design, card) {

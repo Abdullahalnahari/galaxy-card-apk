@@ -604,8 +604,8 @@ export function initGenerator() {
         await saveToHandle(pdf, fileHandle);
         toastSuccess('تم الحفظ: ' + fileHandle.name);
       } else {
-        downloadPDF(pdf, suggestedName);
-        toastSuccess('تم تنزيل الملف');
+        var dlRes = await downloadPDF(pdf, suggestedName);
+        toastSuccess('تم حفظ PDF: ' + (dlRes && dlRes.path ? dlRes.path : suggestedName));
       }
     } catch (err) {
       overlay.close();

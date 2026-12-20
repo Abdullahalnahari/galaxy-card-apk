@@ -395,6 +395,65 @@ public class MikroTikPlugin extends Plugin {
         call.resolve(ret);
     }
 
+
+    @PluginMethod
+    public void savePdf(PluginCall call) {
+        String filename = call.getString("filename", "galaxy-cards.pdf");
+        String base64 = call.getString("base64", "");
+        if (base64 == null || base64.isEmpty()) {
+            call.reject("ملف PDF فارغ");
+            return;
+        }
+        int comma = base64.indexOf(',');
+        if (comma >= 0) base64 = base64.substring(comma + 1);
+        final String cleanB64 = base64;
+        final String safeName = filename.replaceAll("[^a-zA-Z0-9._\-\u0600-\u06FF]", "_");
+
+        executor.execute(() -> {
+            try {
+                byte[] bytes = android.util.Base64.decode(cleanB64, android.util.Base64.DEFAULT);
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    android.content.ContentValues values = new android.content.ContentValues();
+                    values.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    values.put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/pdf");
+                    values.put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+                    android.content.ContentResolver cr = getContext().getContentResolver();
+                    android.net.Uri uri = cr.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) {
+                        call.reject("تعذر إنشاء ملف PDF في التنزيلات");
+                        return;
+                    }
+                    try (java.io.OutputStream os = cr.openOutputStream(uri)) {
+                        if (os == null) {
+                            call.reject("تعذر فتح ملف PDF للكتابة");
+                            return;
+                        }
+                        os.write(bytes);
+                        os.flush();
+                    }
+                    JSObject ret = new JSObject();
+                    ret.put("ok", true);
+                    ret.put("path", "Download/" + safeName);
+                    call.resolve(ret);
+                } else {
+                    java.io.File dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);
+                    if (!dir.exists()) dir.mkdirs();
+                    java.io.File file = new java.io.File(dir, safeName);
+                    try (java.io.FileOutputStream fos = new java.io.FileOutputStream(file)) {
+                        fos.write(bytes);
+                        fos.flush();
+                    }
+                    JSObject ret = new JSObject();
+                    ret.put("ok", true);
+                    ret.put("path", file.getAbsolutePath());
+                    call.resolve(ret);
+                }
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "فشل حفظ PDF على الجهاز");
+            }
+        });
+    }
+
     @Override
     protected void handleOnDestroy() {
         for (RouterSession s : sessions.values()) {

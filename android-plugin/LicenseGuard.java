@@ -43,6 +43,9 @@ public class LicenseGuard {
     private static final String PUB_Y_B64U = "wQPVstyee6AEeEDXrqWNZ62Pc-ng45FgzR20OpOyeF0";
 
     private static PublicKey cachedPubKey;
+    private static Boolean cachedApkSigOk = null;
+    private static boolean cachedLicValid = false;
+    private static long cachedLicCheckedAt = 0L;
 
     private static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
@@ -115,6 +118,13 @@ public class LicenseGuard {
     }
 
     public static boolean isApkSignatureValid(Context ctx) {
+        if (cachedApkSigOk != null) return cachedApkSigOk;
+        boolean ok = checkApkSignatureUncached(ctx);
+        cachedApkSigOk = ok;
+        return ok;
+    }
+
+    private static boolean checkApkSignatureUncached(Context ctx) {
         String expected = "";
         try {
             expected = BuildConfig.EXPECTED_CERT_SHA256;
@@ -218,6 +228,8 @@ public class LicenseGuard {
 
     public static ValidationResult activateAndSave(Context ctx, String token, String deviceId, String serial) {
         ValidationResult res = verifyToken(ctx, token, deviceId, serial);
+        cachedLicValid = res.valid;
+        cachedLicCheckedAt = System.currentTimeMillis();
         if (res.valid) {
             String clean = token.replaceAll("\\s+", "");
             prefs(ctx).edit()
@@ -230,6 +242,17 @@ public class LicenseGuard {
     }
 
     public static boolean isStoredLicenseValid(Context ctx) {
+        long now = System.currentTimeMillis();
+        if (cachedLicCheckedAt > 0 && (now - cachedLicCheckedAt) < 30000L) {
+            return cachedLicValid;
+        }
+        boolean v = checkStoredLicenseUncached(ctx);
+        cachedLicValid = v;
+        cachedLicCheckedAt = now;
+        return v;
+    }
+
+    private static boolean checkStoredLicenseUncached(Context ctx) {
         SharedPreferences p = prefs(ctx);
         String token = p.getString(KEY_LICENSE, "");
         String dev = p.getString(KEY_DEVICE, "");

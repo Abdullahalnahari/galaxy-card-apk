@@ -170,7 +170,7 @@ function renderHsSubView() {
         <table class="w-full text-xs text-right">
           <thead class="border-b border-white/10 text-slate-400"><tr><th class="py-2 px-3">الاسم</th><th class="py-2 px-3">Hotspot IP</th><th class="py-2 px-3">DNS Name</th><th class="py-2 px-3">HTML Dir</th><th class="py-2 px-3">طرق الدخول (Login By)</th></tr></thead>
           <tbody class="divide-y divide-white/5">
-            ${(hsData.serverProfiles || []).map((sp) => `<tr><td class="py-2 px-3 font-bold text-cyan-300">${esc(sp.name)}</td><td class="py-2 px-3 font-mono" dir="ltr">${esc(sp['hotspot-address'] || '—')}</td><td class="py-2 px-3 font-mono" dir="ltr">${esc(sp['dns-name'] || '—')}</td><td class="py-2 px-3 font-mono">${esc(sp['html-directory'] || 'hotspot')}</td><td class="py-2 px-3 font-mono text-[10px]">${esc(sp['login-by'] || '—')}</td></tr>`).join('') || '<tr><td colspan="5" class="py-6 text-center text-slate-500">لا توجد بيانات</td></tr>'}
+            ${(hsData.serverProfiles || []).map((sp) => `<tr><td class="py-2 px-3 font-bold text-cyan-300">${esc(sp.name)}</td><td class="py-2 px-3 font-mono" dir="ltr">${esc(sp['hotspot-address'] || '—')}</td><td class="py-2 px-3 font-mono" dir="ltr">${esc(sp['dns-name'] || '—')}</td><td class="py-2 px-3 font-mono">${esc(sp['html-directory'] || 'hotspot')}</td><td class="py-2 px-3 font-mono text-[10px]">${esc(sp['login-by'] || '—')}</td></tr>`).join('') || '<tr><td colspan="6" class="py-6 text-center text-slate-500">لا توجد بيانات</td></tr>'}
           </tbody>
         </table>
       </div>
@@ -180,9 +180,9 @@ function renderHsSubView() {
       <div class="glass-card rounded-2xl p-4 overflow-x-auto">
         <h4 class="font-bold text-sm mb-3">بروفايلات اليوزرات (User Profiles)</h4>
         <table class="w-full text-xs text-right">
-          <thead class="border-b border-white/10 text-slate-400"><tr><th class="py-2 px-3">الاسم</th><th class="py-2 px-3">الأجهزة (Shared)</th><th class="py-2 px-3">السرعة (Rate Limit)</th><th class="py-2 px-3">Session Timeout</th><th class="py-2 px-3">Keepalive</th></tr></thead>
+          <thead class="border-b border-white/10 text-slate-400"><tr><th class="py-2 px-3">الاسم</th><th class="py-2 px-3">الأجهزة (Shared)</th><th class="py-2 px-3">السرعة (Rate Limit)</th><th class="py-2 px-3">Session Timeout</th><th class="py-2 px-3">Keepalive</th><th class="py-2 px-3">إجراءات</th></tr></thead>
           <tbody class="divide-y divide-white/5">
-            ${(hsData.userProfiles || []).map((up) => `<tr><td class="py-2 px-3 font-bold text-cyan-300">${esc(up.name)}</td><td class="py-2 px-3">${esc(up['shared-users'] || '1')}</td><td class="py-2 px-3 font-mono" dir="ltr">${esc(up['rate-limit'] || 'Unlimited')}</td><td class="py-2 px-3 font-mono">${esc(up['session-timeout'] || 'none')}</td><td class="py-2 px-3 font-mono">${esc(up['keepalive-timeout'] || '—')}</td></tr>`).join('') || '<tr><td colspan="5" class="py-6 text-center text-slate-500">لا توجد بيانات</td></tr>'}
+            ${(hsData.userProfiles || []).map((up) => `<tr><td class="py-2 px-3 font-bold text-cyan-300">${esc(up.name)}</td><td class="py-2 px-3">${esc(up['shared-users'] || '1')}</td><td class="py-2 px-3 font-mono" dir="ltr">${esc(up['rate-limit'] || 'Unlimited')}</td><td class="py-2 px-3 font-mono">${esc(up['session-timeout'] || 'none')}</td><td class="py-2 px-3 font-mono">${esc(up['keepalive-timeout'] || '—')}</td><td class="py-2 px-3"><button data-hs-act="edit-user-profile" data-id="${esc(up.id)}" data-name="${esc(up.name)}" data-shared="${esc(up['shared-users'] || '1')}" data-rate="${esc(up['rate-limit'] || '')}" data-session="${esc(up['session-timeout'] || '')}" data-keepalive="${esc(up['keepalive-timeout'] || '')}" class="hs-act-btn px-2 py-1 rounded bg-blue-500/20 text-blue-300 text-[10px]">✏️ تعديل</button></td></tr>`).join('') || '<tr><td colspan="6" class="py-6 text-center text-slate-500">لا توجد بيانات</td></tr>'}
           </tbody>
         </table>
       </div>
@@ -299,6 +299,16 @@ function bindHsDynamicHandlers() {
       if (action === 'host-bypass' || action === 'host-block') {
         payload.action = 'add-binding';
         payload.data = { mac: btn.dataset.mac, address: btn.dataset.ip, type: action === 'host-bypass' ? 'bypassed' : 'blocked', comment: 'من Hosts' };
+      } else if (action === 'edit-user-profile') {
+        const shared = prompt('عدد الأجهزة المسموح (shared-users) لـ ' + (btn.dataset.name || '') + ':', btn.dataset.shared || '1');
+        if (shared === null) return;
+        const rate = prompt('السرعة (rate-limit مثال 2M/1M أو اتركه فارغاً):', btn.dataset.rate || '');
+        if (rate === null) return;
+        const session = prompt('مدة الجلسة (session-timeout مثال 1d أو none):', btn.dataset.session || '');
+        if (session === null) return;
+        const keepalive = prompt('Keepalive Timeout (مثال 00:02:00):', btn.dataset.keepalive || '');
+        if (keepalive === null) return;
+        payload.data = { shared, rate, session, keepalive };
       } else if (action === 'edit-user') {
         const password = prompt('كلمة المرور:', btn.dataset.pass || '');
         if (password === null) return;
