@@ -365,8 +365,10 @@ export function initGenerator() {
     var suggestedName = 'galaxy-cards-' + currentProfile.name.replace(/[^a-z0-9\u0600-\u06FF]/gi, '-') + '-' + Date.now() + '.pdf';
     var fileHandle = null;
 
-    var isNativeApp = Boolean(window.Capacitor && (typeof window.Capacitor.isNativePlatform === 'function' ? window.Capacitor.isNativePlatform() : window.Capacitor.platform === 'android'));
-    if (window.showSaveFilePicker && !isNativeApp) {
+    var capObj = window.Capacitor;
+    var isNativeApp = Boolean(capObj && (typeof capObj.isNativePlatform === 'function' ? capObj.isNativePlatform() : capObj.platform === 'android'));
+    var hasNativePicker = Boolean(isNativeApp && capObj.Plugins && capObj.Plugins.MikroTik && typeof capObj.Plugins.MikroTik.pickPdfLocation === 'function');
+    if (hasNativePicker || (!isNativeApp && window.showSaveFilePicker)) {
       toastInfo('اختر موقع الحفظ...');
       var result = await pickSaveLocation(suggestedName);
       if (result === 'cancelled') {
@@ -374,7 +376,11 @@ export function initGenerator() {
         return;
       }
       fileHandle = result;
-      if (fileHandle) toastSuccess('موقع الحفظ: ' + fileHandle.name);
+      if (fileHandle) {
+        toastSuccess('موقع الحفظ: ' + fileHandle.name);
+      } else {
+        toastInfo('سيتم الحفظ في التنزيلات (Download)');
+      }
     } else {
       toastInfo('جاري توليد الكروت وتجهيز ملف PDF...');
     }

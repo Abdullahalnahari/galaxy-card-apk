@@ -5,6 +5,13 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import android.app.Activity;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONArray;
@@ -397,8 +404,68 @@ public class MikroTikPlugin extends Plugin {
 
 
     @PluginMethod
+    public void pickPdfLocation(PluginCall call) {
+        String filename = call.getString("filename", "galaxy-cards.pdf");
+        String safeName = filename.replaceAll("[^a-zA-Z0-9._\u0600-\u06FF-]", "_");
+        if (!safeName.toLowerCase().endsWith(".pdf")) {
+            safeName = safeName + ".pdf";
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("application/pdf");
+            intent.putExtra(Intent.EXTRA_TITLE, safeName);
+            startActivityForResult(call, intent, "onPickPdfResult");
+        } catch (Exception e) {
+            JSObject ret = new JSObject();
+            ret.put("cancelled", false);
+            ret.put("fallback", true);
+            ret.put("error", e.getMessage() != null ? e.getMessage() : "picker_unavailable");
+            call.resolve(ret);
+        }
+    }
+
+    @ActivityCallback
+    private void onPickPdfResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result != null && result.getResultCode() == Activity.RESULT_OK
+                && result.getData() != null && result.getData().getData() != null) {
+            Uri uri = result.getData().getData();
+            try {
+                final int takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+                getContext().getContentResolver().takePersistableUriPermission(uri, takeFlags);
+            } catch (Exception ignored) {
+                // Some providers grant temporary write permission without persistable flags.
+            }
+            String displayName = "galaxy-cards.pdf";
+            try (Cursor cursor = getContext().getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    if (idx >= 0) {
+                        String n = cursor.getString(idx);
+                        if (n != null && !n.isEmpty()) displayName = n;
+                    }
+                }
+            } catch (Exception ignored) {
+                String seg = uri.getLastPathSegment();
+                if (seg != null && !seg.isEmpty()) displayName = seg;
+            }
+            JSObject ret = new JSObject();
+            ret.put("cancelled", false);
+            ret.put("uri", uri.toString());
+            ret.put("name", displayName);
+            call.resolve(ret);
+        } else {
+            JSObject ret = new JSObject();
+            ret.put("cancelled", true);
+            call.resolve(ret);
+        }
+    }
+
+    @PluginMethod
     public void savePdf(PluginCall call) {
         String filename = call.getString("filename", "galaxy-cards.pdf");
+        String uriStr = call.getString("uri", "");
         String base64 = call.getString("base64", "");
         if (base64 == null || base64.isEmpty()) {
             call.reject("ملف PDF فارغ");
@@ -407,23 +474,53 @@ public class MikroTikPlugin extends Plugin {
         int comma = base64.indexOf(',');
         if (comma >= 0) base64 = base64.substring(comma + 1);
         final String cleanB64 = base64;
-        final String safeName = filename.replaceAll("[^a-zA-Z0-9._\-\u0600-\u06FF]", "_");
+        final String safeName = filename.replaceAll("[^a-zA-Z0-9._\u0600-\u06FF-]", "_");
 
         executor.execute(() -> {
             try {
                 byte[] bytes = android.util.Base64.decode(cleanB64, android.util.Base64.DEFAULT);
+                android.content.ContentResolver cr = getContext().getContentResolver();
+
+                // Save directly to user-picked SAF location if provided
+                if (uriStr != null && !uriStr.isEmpty()) {
+                    Uri targetUri = Uri.parse(uriStr);
+                    OutputStream os = null;
+                    try {
+                        try {
+                            os = cr.openOutputStream(targetUri, "wt");
+                        } catch (Exception ignored) {
+                            os = cr.openOutputStream(targetUri);
+                        }
+                        if (os == null) {
+                            call.reject("تعذر فتح موقع الحفظ المختار");
+                            return;
+                        }
+                        os.write(bytes);
+                        os.flush();
+                    } finally {
+                        if (os != null) {
+                            try { os.close(); } catch (Exception ignored) {}
+                        }
+                    }
+                    JSObject ret = new JSObject();
+                    ret.put("ok", true);
+                    ret.put("path", safeName);
+                    call.resolve(ret);
+                    return;
+                }
+
+                // Fallback: save to Downloads
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                     android.content.ContentValues values = new android.content.ContentValues();
                     values.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, safeName);
                     values.put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/pdf");
                     values.put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
-                    android.content.ContentResolver cr = getContext().getContentResolver();
-                    android.net.Uri uri = cr.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    Uri uri = cr.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
                     if (uri == null) {
                         call.reject("تعذر إنشاء ملف PDF في التنزيلات");
                         return;
                     }
-                    try (java.io.OutputStream os = cr.openOutputStream(uri)) {
+                    try (OutputStream os = cr.openOutputStream(uri)) {
                         if (os == null) {
                             call.reject("تعذر فتح ملف PDF للكتابة");
                             return;

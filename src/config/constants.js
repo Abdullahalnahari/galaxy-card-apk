@@ -5,7 +5,7 @@
 
 export const APP = Object.freeze({
   NAME: 'Galaxy Card Generator',
-  VERSION: '3.6.0',
+  VERSION: '3.6.1',
   STORAGE_PREFIX: 'gx_v2_',
 });
 

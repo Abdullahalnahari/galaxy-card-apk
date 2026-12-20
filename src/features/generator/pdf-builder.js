@@ -4,7 +4,25 @@ import QRCode from 'qrcode';
 import { computeA4Layout, buildHotspotLoginUrl } from '../../core/design-store.js';
 
 export async function pickSaveLocation(suggestedName) {
-  if (!window.showSaveFilePicker) return null;
+  const cap = globalThis.window?.Capacitor;
+  const isNative = cap && (typeof cap.isNativePlatform === 'function' ? cap.isNativePlatform() : cap.platform === 'android');
+  const plugin = isNative ? cap.Plugins?.MikroTik : null;
+
+  if (plugin && typeof plugin.pickPdfLocation === 'function') {
+    try {
+      const res = await plugin.pickPdfLocation({ filename: suggestedName });
+      if (res && res.cancelled) return 'cancelled';
+      if (res && res.uri) {
+        return { kind: 'android-uri', uri: res.uri, name: res.name || suggestedName };
+      }
+      return null;
+    } catch (err) {
+      console.error('[NativePicker]', err);
+      return null;
+    }
+  }
+
+  if (!window.showSaveFilePicker || isNative) return null;
   try {
     return await window.showSaveFilePicker({
       suggestedName: suggestedName,
@@ -447,6 +465,14 @@ export async function generatePDFFromHTML(container, onPageProgress) {
 }
 
 export async function saveToHandle(pdf, fileHandle) {
+  if (fileHandle && fileHandle.kind === 'android-uri') {
+    const plugin = globalThis.window?.Capacitor?.Plugins?.MikroTik;
+    if (!plugin || typeof plugin.savePdf !== 'function') {
+      throw new Error('ميزة حفظ الملف على الهاتف غير متاحة');
+    }
+    const dataUri = pdf.output('datauristring');
+    return await plugin.savePdf({ filename: fileHandle.name || 'galaxy-cards.pdf', uri: fileHandle.uri, base64: dataUri });
+  }
   const writable = await fileHandle.createWritable();
   const blob = pdf.output('blob');
   await writable.write(blob);
