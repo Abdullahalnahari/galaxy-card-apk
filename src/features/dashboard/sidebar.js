@@ -50,11 +50,15 @@ export function renderSidebar() {
     '<div class="flex items-center justify-between"><span class="text-slate-400">الحماية</span><span class="font-mono text-[10px] text-cyan-300" dir="ltr">' +
     guardLabel +
     '</span></div>' +
+    '<div class="pt-1.5 mt-1.5 border-t border-white/10 flex items-center justify-between text-[10px] text-slate-400">' +
+      '<span>الدعم الفني:</span>' +
+      '<a href="https://wa.me/967783303489" target="_blank" class="font-mono text-emerald-400 hover:text-emerald-300 font-bold" dir="ltr">783303489</a>' +
+    '</div>' +
     (lic.active
       ? ''
       : '<button type="button" id="btn-sidebar-activate" class="w-full mt-1 py-1.5 rounded-xl bg-blue-500/20 text-blue-300 border border-blue-400/30 font-semibold text-[11px] hover:bg-blue-500/30 transition">🔑 إدخال مفتاح التفعيل</button>') +
     '<button type="button" id="btn-check-update" class="w-full mt-1 py-1.5 rounded-xl bg-cyan-500/15 text-cyan-300 border border-cyan-400/25 font-semibold text-[11px] hover:bg-cyan-500/25 transition">🔄 التحقق من التحديثات (v' +
-    (APP.VERSION || '3.4.2') +
+    (APP.VERSION || '3.4.3') +
     ')</button>' +
     '</div>';
 
@@ -67,17 +71,19 @@ export function renderSidebar() {
     '<div id="sidebar-overlay" class="fixed inset-0 bg-black/50 z-40 hidden lg:hidden transition-opacity"></div>' +
     '<aside id="sidebar" class="fixed lg:sticky top-0 right-0 h-screen w-72 glass-card-strong border-l border-white/10 p-5 flex flex-col justify-between z-50 transform translate-x-full lg:translate-x-0 transition-transform duration-300 overflow-y-auto custom-scrollbar">' +
       '<div>' +
-        '<div class="flex items-center justify-between mb-5">' +
+        '<div class="flex items-center justify-between mb-4">' +
           '<div class="flex items-center gap-3">' +
-            '<div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-500/30 to-purple-500/30 border border-white/20 flex items-center justify-center"><i data-lucide="sparkles" class="w-5 h-5 text-blue-400"></i></div>' +
-            '<div><h1 class="font-bold text-sm gemini-text" dir="ltr">Galaxy Card</h1><p class="text-[11px] text-slate-400" dir="ltr">v' +
-            (APP.VERSION || '3.4.2') +
-            ' • Secure</p></div>' +
+            '<img src="./galaxy-logo.png" alt="جلاكسي نت" class="w-12 h-12 rounded-2xl object-cover border border-cyan-400/30 shadow-lg shadow-cyan-500/10" onerror="this.style.display=\'none\'" />' +
+            '<div>' +
+              '<h1 class="font-bold text-sm text-white leading-tight">جلاكسي نت</h1>' +
+              '<p class="text-[10px] font-bold tracking-wider text-cyan-300" dir="ltr">GALAXY NET</p>' +
+              '<p class="text-[9px] text-slate-400 mt-0.5">تصميم وبرمجة الشبكات</p>' +
+            '</div>' +
           '</div>' +
           '<button id="close-sidebar" class="lg:hidden p-1.5 rounded-lg hover:bg-white/10"><i data-lucide="x" class="w-5 h-5"></i></button>' +
         '</div>' +
 
-        '<div class="p-3.5 rounded-2xl glass-input mb-5 border border-emerald-500/20">' +
+        '<div class="p-3.5 rounded-2xl glass-input mb-4 border border-emerald-500/20">' +
           '<div class="flex items-center justify-between mb-1"><span class="text-xs font-semibold text-emerald-400 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> متصل</span></div>' +
           '<div class="font-bold text-sm truncate">' +
           (router.name || 'Main Router') +
@@ -142,7 +148,6 @@ export function renderSidebar() {
   );
 }
 
-// تفعيل أزرار القوائم الفرعية + زر التحقق من التحديثات
 document.addEventListener('click', (e) => {
   const upd = e.target.closest('#btn-check-update');
   if (upd) {
