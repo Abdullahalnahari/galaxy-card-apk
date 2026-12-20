@@ -1,3 +1,4 @@
+import "./ui-polish.css";
 import { checkForUpdates } from "./core/updater.js";
 import './core/native-mikrotik.js';
 import './style.css';

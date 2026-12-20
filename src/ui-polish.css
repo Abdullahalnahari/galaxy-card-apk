@@ -1,0 +1,110 @@
+/* === Galaxy Card v3.4.0 Professional Design System === */
+:root {
+  --gc-bg: #f8fafc;
+  --gc-surface: #ffffff;
+  --gc-surface-muted: #f1f5f9;
+  --gc-border: #e2e8f0;
+  --gc-text: #0f172a;
+  --gc-text-muted: #64748b;
+  --gc-primary: #2563eb;
+  --gc-primary-hover: #1d4ed8;
+  --gc-primary-soft: rgba(37, 99, 235, 0.1);
+  --gc-success: #059669;
+  --gc-success-soft: rgba(5, 150, 105, 0.1);
+  --gc-danger: #dc2626;
+  --gc-danger-soft: rgba(220, 38, 38, 0.1);
+  --gc-warning: #d97706;
+  --gc-radius: 12px;
+  --gc-radius-sm: 8px;
+  --gc-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --gc-shadow-md: 0 6px 16px -4px rgba(15, 23, 42, 0.08);
+}
+
+html, body {
+  background-color: var(--gc-bg) !important;
+  color: var(--gc-text) !important;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "tnum" 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* البطاقات والألواح */
+.card, [class*="bg-white"], [class*="rounded-xl"], [class*="rounded-2xl"] {
+  border-color: var(--gc-border) !important;
+  box-shadow: var(--gc-shadow);
+}
+
+/* الحقول والقوائم المنسدلة */
+input, select, textarea {
+  border-radius: var(--gc-radius-sm) !important;
+  border: 1px solid var(--gc-border) !important;
+  background-color: var(--gc-surface) !important;
+  color: var(--gc-text) !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+input:focus, select:focus, textarea:focus {
+  outline: none !important;
+  border-color: var(--gc-primary) !important;
+  box-shadow: 0 0 0 3px var(--gc-primary-soft) !important;
+}
+
+/* الأزرار */
+button {
+  border-radius: var(--gc-radius-sm);
+  font-weight: 600;
+  transition: transform 0.1s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+button:active {
+  transform: scale(0.98);
+}
+
+/* الجداول */
+table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+th {
+  background-color: var(--gc-surface-muted) !important;
+  color: var(--gc-text-muted) !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.01em;
+  border-bottom: 1px solid var(--gc-border) !important;
+  padding: 10px 12px !important;
+}
+
+td {
+  border-bottom: 1px solid var(--gc-border) !important;
+  padding: 10px 12px !important;
+  vertical-align: middle;
+}
+
+/* القائمة الجانبية */
+aside, nav {
+  border-color: var(--gc-border) !important;
+}
+
+/* زر التحقق من التحديثات */
+#btn-check-update {
+  background: var(--gc-primary-soft) !important;
+  color: var(--gc-primary) !important;
+  border: 1px solid rgba(37, 99, 235, 0.25) !important;
+  border-radius: var(--gc-radius-sm) !important;
+  padding: 8px 12px !important;
+  font-weight: 700 !important;
+}
+
+/* شريط التمرير */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
