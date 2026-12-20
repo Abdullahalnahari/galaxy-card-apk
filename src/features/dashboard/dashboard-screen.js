@@ -46,6 +46,8 @@ export function renderDashboardScreen(app) {
 
   const actBtn = document.getElementById('btn-open-activation');
   if (actBtn) actBtn.addEventListener('click', () => state.set('bootStage', 'auth'));
+  const sideActBtn = document.getElementById('btn-sidebar-activate');
+  if (sideActBtn) sideActBtn.addEventListener('click', () => state.set('bootStage', 'auth'));
   createIcons({ icons });
   switchTab('overview');
 

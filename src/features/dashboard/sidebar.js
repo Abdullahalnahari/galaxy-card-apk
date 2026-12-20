@@ -1,7 +1,27 @@
 import state from '../../core/state.js';
+import { APP } from '../../config/constants.js';
 
 export function renderSidebar() {
   const router = state.get('router') || {};
+  const lic = state.get('license') || {};
+  const isNative = Boolean(window.Capacitor && (typeof window.Capacitor.isNativePlatform === 'function' ? window.Capacitor.isNativePlatform() : window.Capacitor.platform === 'android'));
+  const guardLabel = isNative ? 'LicenseGuard: Active' : 'ECDSA P-256';
+  let licStatusText = 'غير مفعّل';
+  let licStatusCls = 'text-amber-300';
+  if (lic.active) {
+    licStatusCls = 'text-emerald-300';
+    if (lic.plan === 'LIFETIME' || !lic.expiresAt) {
+      licStatusText = 'مفعّل (مدى الحياة)';
+    } else {
+      const d = new Date(Number(lic.expiresAt));
+      licStatusText = 'مفعّل حتى ' + d.toLocaleDateString('ar-YE', { year: 'numeric', month: '2-digit', day: '2-digit' });
+    }
+  }
+  const licCardHtml = '<div class="p-3 rounded-2xl glass-input mb-3 border border-white/10 text-[11px] space-y-1.5">' +
+    '<div class="flex items-center justify-between"><span class="text-slate-400">حالة الترخيص</span><span class="font-bold ' + licStatusCls + '">' + licStatusText + '</span></div>' +
+    '<div class="flex items-center justify-between"><span class="text-slate-400">الحماية</span><span class="font-mono text-[10px] text-cyan-300" dir="ltr">' + guardLabel + '</span></div>' +
+    (lic.active ? '' : '<button type="button" id="btn-sidebar-activate" class="w-full mt-1 py-1.5 rounded-xl bg-blue-500/20 text-blue-300 border border-blue-400/30 font-semibold text-[11px] hover:bg-blue-500/30 transition">🔑 إدخال مفتاح التفعيل</button>') +
+  '</div>';
   const btnCls = 'nav-item w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm transition text-right hover:bg-white/5 text-slate-400';
 
   return '<div id="sidebar-overlay" class="fixed inset-0 bg-black/50 z-40 hidden lg:hidden transition-opacity"></div>' +
@@ -9,7 +29,7 @@ export function renderSidebar() {
       '<div>' +
         '<div class="flex items-center justify-between mb-5">' +
           '<div class="flex items-center gap-3"><div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-500/30 to-purple-500/30 border border-white/20 flex items-center justify-center"><i data-lucide="sparkles" class="w-5 h-5 text-blue-400"></i></div>' +
-          '<div><h1 class="font-bold text-sm gemini-text" dir="ltr">Galaxy Card</h1><p class="text-[11px] text-slate-400">v2.3 Security & CoA</p></div></div>' +
+          '<div><h1 class="font-bold text-sm gemini-text" dir="ltr">Galaxy Card</h1><p class="text-[11px] text-slate-400" dir="ltr">v' + APP.VERSION + ' • Secure</p></div></div>' +
           '<button id="close-sidebar" class="lg:hidden p-1.5 rounded-lg hover:bg-white/10"><i data-lucide="x" class="w-5 h-5"></i></button>' +
         '</div>' +
 
@@ -39,6 +59,6 @@ export function renderSidebar() {
           '<button data-tab="backup" class="' + btnCls + '"><i data-lucide="database-backup" class="w-4 h-4"></i> النسخ الاحتياطي</button>' +
         '</nav>' +
       '</div>' +
-      '<div class="pt-4 border-t border-white/10"><button id="btn-disconnect" class="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 transition"><i data-lucide="log-out" class="w-4 h-4"></i> قطع الاتصال</button></div>' +
+      licCardHtml + '<div class="pt-3 border-t border-white/10"><button id="btn-disconnect" class="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 transition"><i data-lucide="log-out" class="w-4 h-4"></i> قطع الاتصال</button></div>' +
     '</aside>';
 }
