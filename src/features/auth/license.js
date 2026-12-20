@@ -65,7 +65,34 @@ export function touchLastSeen(now = Date.now()) {
  * يتحقق من صحة توقيع مفتاح الترخيص GX2.<payload>.<signature>
  * مع مطابقة Device ID وسيريال الميكروتك ومنع إرجاع ساعة الجهاز للخلف
  */
+function getNativeSecurityPlugin() {
+  const cap = globalThis.window?.Capacitor;
+  if (!cap) return null;
+  const isNative = typeof cap.isNativePlatform === 'function' ? cap.isNativePlatform() : cap.platform === 'android';
+  if (!isNative) return null;
+  const p = cap.Plugins?.MikroTik;
+  return p && typeof p.activateLicense === 'function' ? p : null;
+}
+
 export async function validateKey(key, { deviceId, serial }) {
+  const nativePlugin = getNativeSecurityPlugin();
+  if (nativePlugin) {
+    try {
+      const res = await nativePlugin.activateLicense({
+        key: String(key || '').replace(/\s+/g, ''),
+        deviceId: String(deviceId || '').trim().toUpperCase(),
+        serial: String(serial || '').trim().toUpperCase(),
+      });
+      return {
+        valid: Boolean(res?.valid),
+        lifetime: Boolean(res?.lifetime),
+        expiresAt: res?.expiresAt ? Number(res.expiresAt) : null,
+        reason: res?.reason || '',
+      };
+    } catch (err) {
+      return { valid: false, reason: err?.message || 'فشل التحقق داخل النظام الأصلي' };
+    }
+  }
   const clean = String(key || '').replace(/\s+/g, '');
   const parts = clean.split('.');
   if (parts.length !== 3 || parts[0] !== 'GX2') {

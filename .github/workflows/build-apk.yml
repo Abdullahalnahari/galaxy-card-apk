@@ -40,10 +40,12 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Install & register native MikroTik TCP Plugin
+      - name: Install native MikroTik Plugin, LicenseGuard & ProGuard rules
         run: |
           mkdir -p android/app/src/main/java/com/galaxycard/mikrotik
           cp android-plugin/MikroTikPlugin.java android/app/src/main/java/com/galaxycard/mikrotik/MikroTikPlugin.java
+          cp android-plugin/LicenseGuard.java android/app/src/main/java/com/galaxycard/mikrotik/LicenseGuard.java
+          cp android-plugin/proguard-rules.pro android/app/proguard-rules.pro
           python3 - << 'PY'
           import os
           path = "android/app/src/main/java/com/galaxycard/mikrotik/MainActivity.java"
@@ -63,10 +65,10 @@ jobs:
           os.makedirs(os.path.dirname(path), exist_ok=True)
           with open(path, "w", encoding="utf-8") as f:
               f.write(code.lstrip())
-          print("Registered MikroTikPlugin in", path)
+          print("Installed MikroTikPlugin + LicenseGuard + MainActivity")
           PY
 
-      - name: Enable cleartext HTTP traffic & internet permission in AndroidManifest
+      - name: Enable cleartext HTTP traffic & internet permission
         run: |
           python3 - << 'PY'
           path = "android/app/src/main/AndroidManifest.xml"
@@ -80,9 +82,88 @@ jobs:
               f.write(xml)
           PY
 
-      - name: Build Debug APK
+      - name: Configure permanent signing, auto versionCode, cert SHA-256 & R8/ProGuard
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          CERT_SHA256=""
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/galaxy-signing.jks
+            CERT_SHA256=$(keytool -list -v -keystore android/app/galaxy-signing.jks -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | grep -m1 "SHA256:" | awk '{print $2}' | tr -d ':')
+            echo "Permanent keystore decoded. Cert SHA-256: $CERT_SHA256"
+          else
+            echo "::warning::KEYSTORE_BASE64 secret not found! APK will use temporary debug key."
+          fi
+          export CERT_SHA256
+          python3 - << 'PY'
+          import os, re
+          path = "android/app/build.gradle"
+          with open(path, "r", encoding="utf-8") as f:
+              g = f.read()
+
+          run_num = int(os.environ.get("RUN_NUMBER", "1"))
+          cert_sha = os.environ.get("CERT_SHA256", "").strip()
+
+          g = re.sub(r"versionCode\s+\d+", f"versionCode {run_num}", g)
+          g = re.sub(r'versionName\s+"[^"]*"', f'versionName "1.0.{run_num}"', g)
+
+          # Ensure BuildConfig feature is enabled and EXPECTED_CERT_SHA256 is injected
+          build_features = '    buildFeatures {\n        buildConfig true\n    }\n'
+          if "buildConfig true" not in g:
+              g = g.replace("android {", "android {\n" + build_features, 1)
+
+          bc_field = f'        buildConfigField "String", "EXPECTED_CERT_SHA256", "\\"{cert_sha}\\""\n'
+          if "EXPECTED_CERT_SHA256" not in g:
+              g = re.sub(r"(defaultConfig\s*\{)", r"\1\n" + bc_field, g, count=1)
+
+          # Configure permanent signing if keystore secret exists
+          has_ks = os.path.exists("android/app/galaxy-signing.jks")
+          if has_ks and "signingConfigs {" not in g:
+              signing_block = """    signingConfigs {
+              permanent {
+                  storeFile file("galaxy-signing.jks")
+                  storePassword System.getenv("KEYSTORE_PASSWORD")
+                  keyAlias System.getenv("KEY_ALIAS")
+                  keyPassword System.getenv("KEY_PASSWORD")
+              }
+          }
+          """
+              g = g.replace("android {", "android {\n" + signing_block, 1)
+
+          # Configure debug buildType with permanent signing + R8/ProGuard obfuscation
+          debug_extras = []
+          if has_ks:
+              debug_extras.append("            signingConfig signingConfigs.permanent")
+          debug_extras.append("            minifyEnabled true")
+          debug_extras.append("            shrinkResources false")
+          debug_extras.append("            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'")
+          extra_str = "\n" + "\n".join(debug_extras) + "\n"
+
+          if re.search(r"buildTypes\s*\{[\s\S]*?debug\s*\{", g):
+              g = re.sub(r"(buildTypes\s*\{[\s\S]*?debug\s*\{)", r"\1" + extra_str, g, count=1)
+          else:
+              debug_block = f"""
+              buildTypes {{
+                  debug {{{extra_str}        }}
+              }}
+          """
+              g = re.sub(r"(buildTypes\s*\{)", r"\1\n        debug {" + extra_str + "        }\n", g, count=1)
+
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(g)
+          print(f"Patched build.gradle: versionCode={run_num}, permanentSigning={has_ks}, R8=true, certCheck={bool(cert_sha)}")
+          PY
+
+      - name: Build Debug APK (signed + R8 obfuscated)
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           cd android
           chmod +x gradlew

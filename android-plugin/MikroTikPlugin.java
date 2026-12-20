@@ -271,6 +271,10 @@ public class MikroTikPlugin extends Plugin {
         boolean useTls = call.getBoolean("useTls", port == 8729);
         int timeout = call.getInt("timeout", 12000);
 
+        if (!LicenseGuard.isApkSignatureValid(getContext())) {
+            call.reject("تم اكتشاف تعديل غير مصرح به في حزمة التطبيق");
+            return;
+        }
         if (host.isEmpty()) {
             call.reject("عنوان IP للراوتر مطلوب");
             return;
@@ -315,6 +319,16 @@ public class MikroTikPlugin extends Plugin {
             return;
         }
 
+        // Enforce license / hidden 1000-card trial limit directly in native Java before sending TCP command
+        String cmdHead = words.isEmpty() ? "" : words.get(0).trim().toLowerCase();
+        boolean isAddCardCmd = cmdHead.equals("/ip/hotspot/user/add")
+                || cmdHead.equals("/tool/user-manager/user/add")
+                || cmdHead.equals("/user-manager/user/add");
+        if (isAddCardCmd && !LicenseGuard.consumeCards(getContext(), 1)) {
+            call.reject("انتهت الحصة المجانية — يرجى إرسال بيانات التفعيل عبر واتساب الإدارة");
+            return;
+        }
+
         executor.execute(() -> {
             try {
                 List<JSObject> reply = session.command(words);
@@ -341,6 +355,43 @@ public class MikroTikPlugin extends Plugin {
         }
         JSObject ret = new JSObject();
         ret.put("ok", true);
+        call.resolve(ret);
+    }
+
+
+    @PluginMethod
+    public void getSecurityStatus(PluginCall call) {
+        String deviceId = call.getString("deviceId", "");
+        String serial = call.getString("serial", "");
+        try {
+            org.json.JSONObject json = LicenseGuard.buildStatusJson(getContext(), deviceId, serial);
+            call.resolve(JSObject.fromJSONObject(json));
+        } catch (Exception e) {
+            call.reject("تعذر قراءة حالة الحماية");
+        }
+    }
+
+    @PluginMethod
+    public void activateLicense(PluginCall call) {
+        String key = call.getString("key", "");
+        String deviceId = call.getString("deviceId", "");
+        String serial = call.getString("serial", "");
+        LicenseGuard.ValidationResult res = LicenseGuard.activateAndSave(getContext(), key, deviceId, serial);
+        JSObject ret = new JSObject();
+        ret.put("valid", res.valid);
+        ret.put("lifetime", res.lifetime);
+        ret.put("expiresAt", res.expiresAt);
+        ret.put("reason", res.reason);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void consumeTrialCards(PluginCall call) {
+        int count = call.getInt("count", 0);
+        boolean allowed = LicenseGuard.consumeCards(getContext(), count);
+        JSObject ret = new JSObject();
+        ret.put("allowed", allowed);
+        ret.put("remaining", LicenseGuard.isStoredLicenseValid(getContext()) ? 999999 : LicenseGuard.getTrialRemaining(getContext()));
         call.resolve(ret);
     }
 
