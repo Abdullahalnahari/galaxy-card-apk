@@ -48,6 +48,29 @@ export function renderDashboardScreen(app) {
   if (actBtn) actBtn.addEventListener('click', () => state.set('bootStage', 'auth'));
   const sideActBtn = document.getElementById('btn-sidebar-activate');
   if (sideActBtn) sideActBtn.addEventListener('click', () => state.set('bootStage', 'auth'));
+
+  const bindSidebarPower = (btnId, action, confirmMsg, okMsg) => {
+    const el = document.getElementById(btnId);
+    if (!el) return;
+    el.addEventListener('click', async () => {
+      if (!confirm(confirmMsg)) return;
+      try {
+        const router = state.get('router') || {};
+        const res = await fetch('/api/mikrotik/power-action', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ router, action }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'تعذر تنفيذ الأمر');
+        toastInfo(okMsg);
+      } catch (err) {
+        toastInfo('⚠ ' + (err.message || err));
+      }
+    });
+  };
+  bindSidebarPower('btn-side-reboot', 'reboot', 'هل أنت متأكد من إعادة تشغيل الراوتر؟ سينقطع الاتصال مؤقتاً.', 'تم إرسال أمر إعادة التشغيل للراوتر');
+  bindSidebarPower('btn-side-shutdown', 'shutdown', 'تحذير: سيتم إيقاف تشغيل الراوتر بالكامل! هل أنت متأكد؟', 'تم إرسال أمر إيقاف التشغيل للراوتر');
   createIcons({ icons });
   switchTab('overview');
 

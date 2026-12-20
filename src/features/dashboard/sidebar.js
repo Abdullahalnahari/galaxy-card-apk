@@ -76,6 +76,10 @@ export function renderSidebar() {
           '<div class="flex items-center justify-between mb-1"><span class="text-xs font-semibold text-emerald-400 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> متصل</span></div>' +
           '<div class="font-bold text-sm truncate">' + (router.name || 'Main Router') + '</div>' +
           '<div class="text-xs mt-0.5 font-mono text-slate-400" dir="ltr">' + (router.host || '172.16.0.1') + ':' + (router.port || 8728) + '</div>' +
+          '<div class="flex gap-1.5 mt-2.5">' +
+            '<button type="button" id="btn-side-reboot" class="flex-1 py-1.5 px-2 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-400/30 text-[10px] font-bold hover:bg-amber-500/25 transition">🔄 إعادة تشغيل</button>' +
+            '<button type="button" id="btn-side-shutdown" class="flex-1 py-1.5 px-2 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-400/30 text-[10px] font-bold hover:bg-rose-500/25 transition">⏻ إيقاف التشغيل</button>' +
+          '</div>' +
         '</div>' +
 
         '<nav class="space-y-1 mb-4" id="sidebar-nav">' +

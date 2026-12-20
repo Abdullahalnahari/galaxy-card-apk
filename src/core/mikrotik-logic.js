@@ -416,6 +416,70 @@ export async function addUserManUsersBatch(client, cards, profile, customer = 'a
   return { added, skipped, errors };
 }
 
+function parseMikrotikDuration(val) {
+  if (!val) return { days: 0, hours: 0 };
+  const s = String(val).trim();
+  let days = 0;
+  let hours = 0;
+  const wMatch = s.match(/(\d+)w/);
+  if (wMatch) days += Number(wMatch[1]) * 7;
+  const dMatch = s.match(/(\d+)d/);
+  if (dMatch) days += Number(dMatch[1]);
+  const hMatch = s.match(/(\d+)h/);
+  if (hMatch) hours += Number(hMatch[1]);
+  const clockMatch = s.match(/(\d+):(\d+):(\d+)/);
+  if (clockMatch) {
+    hours += Number(clockMatch[1]);
+  }
+  days += Math.floor(hours / 24);
+  hours = hours % 24;
+  return { days, hours };
+}
+
+function parseMikrotikDataLimit(val) {
+  if (!val) return { limitVal: 0, limitUnit: 'UNLIMITED', limit: 'UNLIMITED' };
+  const s = String(val).trim();
+  if (!s || s === '0' || s.toLowerCase() === 'unlimited') {
+    return { limitVal: 0, limitUnit: 'UNLIMITED', limit: 'UNLIMITED' };
+  }
+  let bytes = 0;
+  if (/^\d+$/.test(s)) {
+    bytes = Number(s);
+  } else {
+    const m = s.match(/^([\d.]+)\s*([kKmMgGtT])?/);
+    if (m) {
+      const n = Number(m[1]);
+      const u = (m[2] || '').toUpperCase();
+      if (u === 'K') bytes = n * 1024;
+      else if (u === 'M') bytes = n * 1024 * 1024;
+      else if (u === 'G') bytes = n * 1024 * 1024 * 1024;
+      else if (u === 'T') bytes = n * 1024 * 1024 * 1024 * 1024;
+      else bytes = n;
+    }
+  }
+  if (bytes <= 0) return { limitVal: 0, limitUnit: 'UNLIMITED', limit: 'UNLIMITED' };
+  const gb = bytes / (1024 * 1024 * 1024);
+  if (gb >= 1 && Number.isInteger(Math.round(gb * 100) / 100)) {
+    const v = Math.round(gb * 100) / 100;
+    return { limitVal: v, limitUnit: 'GB', limit: v + ' GB' };
+  }
+  const mb = Math.max(1, Math.round(bytes / (1024 * 1024)));
+  return { limitVal: mb, limitUnit: 'MB', limit: mb + ' MB' };
+}
+
+function formatMikrotikRate(val) {
+  if (!val) return '';
+  const s = String(val).trim();
+  if (!s || s === '0') return '';
+  if (/[kKmMgG]$/.test(s)) return s;
+  const bps = Number(s);
+  if (!Number.isFinite(bps) || bps <= 0) return s;
+  if (bps >= 1000000 && bps % 1000000 === 0) return (bps / 1000000) + 'M';
+  if (bps >= 1024 * 1024 && bps % (1024 * 1024) === 0) return (bps / (1024 * 1024)) + 'M';
+  if (bps >= 1000000) return Math.round(bps / 1000000) + 'M';
+  return Math.max(1, Math.round(bps / 1000)) + 'k';
+}
+
 export async function fetchUserManProfiles(client) {
   const ver = await detectUserManVersion(client);
   const profCmd = ver === 6 ? ['/tool/user-manager/profile/print'] : ['/user-manager/profile/print'];
