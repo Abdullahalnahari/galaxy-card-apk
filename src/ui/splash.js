@@ -28,22 +28,21 @@ export function renderSplash(container) {
                 </linearGradient>
               </defs>
             </svg>
-            <div class="sparkle-pulse w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-500/25 via-purple-500/25 to-cyan-500/25 border border-white/20 flex items-center justify-center backdrop-blur-md">
-              <svg class="w-8 h-8" viewBox="0 0 24 24">
-                <path d="M12 2C12.4 7.2 16.8 11.6 22 12C16.8 12.4 12.4 16.8 12 22C11.6 16.8 7.2 12.4 2 12C7.2 11.6 11.6 7.2 12 2Z" fill="url(#sg)"/>
-                <defs>
-                  <linearGradient id="sg" x1="2" y1="2" x2="22" y2="22">
-                    <stop offset="0%" stop-color="#60a5fa"/><stop offset="50%" stop-color="#c084fc"/><stop offset="100%" stop-color="#22d3ee"/>
-                  </linearGradient>
-                </defs>
-              </svg>
+            <div class="sparkle-pulse w-16 h-16 rounded-2xl overflow-hidden bg-slate-900/80 border border-cyan-400/40 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+              <img src="./galaxy-logo.png" alt="جلاكسي نت" class="w-full h-full object-cover" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" />
+              <span style="display:none;" class="w-full h-full items-center justify-center font-bold text-cyan-300 text-lg">GN</span>
             </div>
           </div>
 
-          <h1 class="text-2xl sm:text-3xl font-bold gemini-text mb-2" dir="ltr">${APP.NAME}</h1>
-          <p class="text-sm mb-7" style="color: var(--text-secondary);">
+          <h1 class="text-2xl sm:text-3xl font-bold text-white mb-1">جلاكسي نت</h1>
+          <p class="text-xs font-bold tracking-widest text-cyan-300 mb-2" dir="ltr">GALAXY NET • v${APP.VERSION}</p>
+          <p class="text-sm mb-5" style="color: var(--text-secondary);">
             منظومة احترافية لإدارة كروت <strong class="text-blue-400">MikroTik</strong>
           </p>
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-400/25 text-[11px] text-emerald-300 mb-5">
+            <span>الدعم الفني:</span>
+            <span class="font-mono font-bold" dir="ltr">783303489</span>
+          </div>
 
           <div class="w-full h-2 rounded-full overflow-hidden mb-3" style="background: rgba(148,163,184,0.16);">
             <div id="splash-bar" class="h-full rounded-full bg-gradient-to-r from-blue-500 via-purple-500 to-cyan-400 transition-all duration-300" style="width: 10%;"></div>

@@ -365,7 +365,8 @@ export function initGenerator() {
     var suggestedName = 'galaxy-cards-' + currentProfile.name.replace(/[^a-z0-9\u0600-\u06FF]/gi, '-') + '-' + Date.now() + '.pdf';
     var fileHandle = null;
 
-    if (window.showSaveFilePicker) {
+    var isNativeApp = Boolean(window.Capacitor && (typeof window.Capacitor.isNativePlatform === 'function' ? window.Capacitor.isNativePlatform() : window.Capacitor.platform === 'android'));
+    if (window.showSaveFilePicker && !isNativeApp) {
       toastInfo('اختر موقع الحفظ...');
       var result = await pickSaveLocation(suggestedName);
       if (result === 'cancelled') {
@@ -375,7 +376,7 @@ export function initGenerator() {
       fileHandle = result;
       if (fileHandle) toastSuccess('موقع الحفظ: ' + fileHandle.name);
     } else {
-      toastInfo('متصفحك لا يدعم اختيار موقع الحفظ مسبقاً - سيتم التنزيل بعد التوليد');
+      toastInfo('جاري توليد الكروت وتجهيز ملف PDF...');
     }
 
     var t0 = performance.now();
