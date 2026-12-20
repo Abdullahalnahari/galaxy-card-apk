@@ -1,3 +1,4 @@
+import { checkForUpdates } from "../../core/updater.js";
 import state from '../../core/state.js';
 import { APP } from '../../config/constants.js';
 import { getOwnerProfile } from '../auth/license.js';
@@ -65,3 +66,5 @@ export function renderSidebar() {
       licCardHtml + '<div class="pt-3 border-t border-white/10"><button id="btn-disconnect" class="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 transition"><i data-lucide="log-out" class="w-4 h-4"></i> قطع الاتصال</button></div>' +
     '</aside>';
 }
+
+document.addEventListener("click", (e) => { if (e.target && e.target.id === "btn-check-update") { checkForUpdates({ silent: false }); } });

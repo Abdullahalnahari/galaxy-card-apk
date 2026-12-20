@@ -1,3 +1,4 @@
+import { checkForUpdates } from "./core/updater.js";
 import './core/native-mikrotik.js';
 import './style.css';
 import { APP } from './config/constants.js';
@@ -64,3 +65,5 @@ boot().catch((err) => {
     `;
   }
 });
+
+setTimeout(() => { checkForUpdates({ silent: true }); }, 4000);
