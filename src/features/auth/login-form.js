@@ -4,13 +4,14 @@
  */
 import state from '../../core/state.js';
 import { setSecret } from '../../core/storage.js';
-import { validateKey, buildAdminWhatsAppUrl } from './license.js';
+import { validateKey, buildAdminWhatsAppUrl, getOwnerProfile, saveOwnerProfile } from './license.js';
 import { toastSuccess, toastError } from '../../ui/toast.js';
 
 export function renderLoginForm(container) {
   const lic = state.get('license') || {};
   const router = state.get('router') || {};
   const detectedSerial = String(router.serial || lic.mikrotikSerial || router.host || '').trim().toUpperCase();
+  const owner = getOwnerProfile();
 
   container.innerHTML = `
     <div class="glass-card-strong rounded-3xl p-6 sm:p-8 grid grid-cols-1 md:grid-cols-12 gap-6">
@@ -61,6 +62,25 @@ export function renderLoginForm(container) {
                  class="w-full px-3 py-2.5 rounded-xl glass-input text-xs font-mono text-left uppercase" />
         </div>
 
+        
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          <div>
+            <label class="block text-[11px] mb-1" style="color: var(--text-secondary);">اسم العميل / الشبكة (اختياري)</label>
+            <input id="lg-owner-name" type="text" value="${owner.name || ''}" placeholder="مثال: شبكة النجم"
+                   class="w-full px-3 py-2 rounded-xl glass-input text-xs" />
+          </div>
+          <div>
+            <label class="block text-[11px] mb-1" style="color: var(--text-secondary);">رقم الهاتف (اختياري)</label>
+            <input id="lg-owner-phone" type="tel" dir="ltr" value="${owner.phone || ''}" placeholder="77xxxxxxx"
+                   class="w-full px-3 py-2 rounded-xl glass-input text-xs font-mono text-left" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-[11px] mb-1" style="color: var(--text-secondary);">العنوان / المنطقة (اختياري)</label>
+          <input id="lg-owner-address" type="text" value="${owner.address || ''}" placeholder="المدينة — الحي"
+                 class="w-full px-3 py-2 rounded-xl glass-input text-xs" />
+        </div>
+
         <div>
           <label class="block text-xs mb-1" style="color: var(--text-secondary);">مفتاح التفعيل الموقّع (Activation Token)</label>
           <textarea id="lg-key" rows="3" required dir="ltr"
@@ -95,7 +115,16 @@ export function renderLoginForm(container) {
   document.getElementById('btn-copy-serial')?.addEventListener('click', () => copyText(document.getElementById('lg-serial')?.value.trim() || detectedSerial, 'تم نسخ السيريال'));
   document.getElementById('btn-copy-both')?.addEventListener('click', () => {
     const s = document.getElementById('lg-serial')?.value.trim() || detectedSerial;
-    copyText(`Device ID: ${lic.deviceId}\nSerial: ${s}`, 'تم نسخ بيانات طلب التفعيل');
+    const ownerData = saveOwnerProfile({
+      name: document.getElementById('lg-owner-name')?.value,
+      phone: document.getElementById('lg-owner-phone')?.value,
+      address: document.getElementById('lg-owner-address')?.value,
+    });
+    const parts = [`Device ID: ${lic.deviceId}`, `Serial: ${s}`];
+    if (ownerData.name) parts.push(`الاسم: ${ownerData.name}`);
+    if (ownerData.phone) parts.push(`الهاتف: ${ownerData.phone}`);
+    if (ownerData.address) parts.push(`العنوان: ${ownerData.address}`);
+    copyText(parts.join('\n'), 'تم نسخ بيانات طلب التفعيل');
   });
 
   document.getElementById('btn-back-trial')?.addEventListener('click', () => state.set('bootStage', 'dashboard'));
@@ -103,6 +132,11 @@ export function renderLoginForm(container) {
   document.getElementById('login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const serial = document.getElementById('lg-serial').value.trim().toUpperCase();
+    saveOwnerProfile({
+      name: document.getElementById('lg-owner-name')?.value,
+      phone: document.getElementById('lg-owner-phone')?.value,
+      address: document.getElementById('lg-owner-address')?.value,
+    });
     const key = document.getElementById('lg-key').value.trim();
     const remember = document.getElementById('lg-remember').checked;
 

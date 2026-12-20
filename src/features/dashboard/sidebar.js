@@ -1,5 +1,6 @@
 import state from '../../core/state.js';
 import { APP } from '../../config/constants.js';
+import { getOwnerProfile } from '../auth/license.js';
 
 export function renderSidebar() {
   const router = state.get('router') || {};
@@ -17,7 +18,9 @@ export function renderSidebar() {
       licStatusText = 'مفعّل حتى ' + d.toLocaleDateString('ar-YE', { year: 'numeric', month: '2-digit', day: '2-digit' });
     }
   }
-  const licCardHtml = '<div class="p-3 rounded-2xl glass-input mb-3 border border-white/10 text-[11px] space-y-1.5">' +
+  const owner = getOwnerProfile();
+  const ownerRow = owner.name ? '<div class="flex items-center justify-between"><span class="text-slate-400">المالك</span><span class="font-semibold text-slate-200 truncate max-w-[140px]">' + owner.name + '</span></div>' : '';
+  const licCardHtml = '<div class="p-3 rounded-2xl glass-input mb-3 border border-white/10 text-[11px] space-y-1.5">' + ownerRow +
     '<div class="flex items-center justify-between"><span class="text-slate-400">حالة الترخيص</span><span class="font-bold ' + licStatusCls + '">' + licStatusText + '</span></div>' +
     '<div class="flex items-center justify-between"><span class="text-slate-400">الحماية</span><span class="font-mono text-[10px] text-cyan-300" dir="ltr">' + guardLabel + '</span></div>' +
     (lic.active ? '' : '<button type="button" id="btn-sidebar-activate" class="w-full mt-1 py-1.5 rounded-xl bg-blue-500/20 text-blue-300 border border-blue-400/30 font-semibold text-[11px] hover:bg-blue-500/30 transition">🔑 إدخال مفتاح التفعيل</button>') +

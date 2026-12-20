@@ -184,14 +184,45 @@ export function getTrialRemaining() {
   return Math.max(0, TRIAL.MAX_CARDS_TOTAL - getTrialUsedCards());
 }
 
-export function buildAdminWhatsAppUrl({ deviceId, serial, routerName }) {
+export function buildAdminWhatsAppUrl({ deviceId, serial, routerName, ownerName, ownerPhone, ownerAddress }) {
   const phone = String(TRIAL.ADMIN_WHATSAPP || '').replace(/[^0-9]/g, '');
-  const msg = [
+  const saved = getOwnerProfile();
+  const n = (ownerName ?? saved.name ?? '').trim();
+  const ph = (ownerPhone ?? saved.phone ?? '').trim();
+  const ad = (ownerAddress ?? saved.address ?? '').trim();
+  const lines = [
     '🔑 طلب تفعيل النسخة الكاملة — Galaxy Card',
     `الراوتر: ${routerName || 'MikroTik'}`,
     `Device ID: ${deviceId || '---'}`,
     `Serial / Software ID: ${serial || '---'}`,
-    'أرغب بتفعيل النسخة الكاملة للبرنامج.',
-  ].join('\n');
-  return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+  ];
+  if (n) lines.push(`الاسم: ${n}`);
+  if (ph) lines.push(`الهاتف: ${ph}`);
+  if (ad) lines.push(`العنوان: ${ad}`);
+  lines.push('أرغب بتفعيل النسخة الكاملة للبرنامج.');
+  return `https://wa.me/${phone}?text=${encodeURIComponent(lines.join('\n'))}`;
+}
+
+const OWNER_PROFILE_KEY = 'gx_owner_profile';
+
+export function getOwnerProfile() {
+  try {
+    return JSON.parse(localStorage.getItem(OWNER_PROFILE_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveOwnerProfile({ name = '', phone = '', address = '' } = {}) {
+  try {
+    const clean = {
+      name: String(name || '').trim(),
+      phone: String(phone || '').trim(),
+      address: String(address || '').trim(),
+    };
+    localStorage.setItem(OWNER_PROFILE_KEY, JSON.stringify(clean));
+    return clean;
+  } catch {
+    return {};
+  }
 }
