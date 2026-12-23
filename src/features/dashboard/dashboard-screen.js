@@ -14,6 +14,7 @@ import { renderUsers, initUsers } from './users-tab.js';
 import { renderBackup, initBackup } from './backup-tab.js';
 import { renderSetupWizard, initSetupWizard } from './setup-wizard-tab.js';
 import { renderPortalTab, initPortalTab } from './portal-tab.js';
+import { renderInstantTab, initInstantTab } from './instant-tab.js';
 import { renderLogs, initLogs } from './logs-tab.js';
 import { renderUserMan, initUserMan } from './userman-tab.js';
 import { renderHotspot, initHotspot } from './hotspot-tab.js';
@@ -118,6 +119,7 @@ export function renderDashboardScreen(app) {
     else if (tabId === 'backup') { title.textContent = 'النسخ الاحتياطي'; container.innerHTML = renderBackup(); createIcons({ icons }); initBackup(); }
     else if (tabId === 'wizard') { title.textContent = 'ضبط الإعدادات'; container.innerHTML = renderSetupWizard(); createIcons({ icons }); initSetupWizard(); }
     else if (tabId === 'portal') { title.textContent = 'صفحة الدخول (Hotspot)'; container.innerHTML = renderPortalTab(); createIcons({ icons }); initPortalTab(); }
+    else if (tabId === 'instant') { title.textContent = 'الشحن الفوري والحصالة'; container.innerHTML = renderInstantTab(); createIcons({ icons }); initInstantTab(); }
     else if (tabId === 'userman') { title.textContent = 'قسم اليوزر منجر'; container.innerHTML = renderUserMan(); createIcons({ icons }); initUserMan(); }
     else if (tabId === 'hotspot') { title.textContent = 'قسم الهوتسبوت'; container.innerHTML = renderHotspot(); createIcons({ icons }); initHotspot(); }
     else if (tabId === 'security') { title.textContent = 'مراقبة الشبكة والأمان'; container.innerHTML = renderNetworkSecurity(); createIcons({ icons }); initNetworkSecurity(); }

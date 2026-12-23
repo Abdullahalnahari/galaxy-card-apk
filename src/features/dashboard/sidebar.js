@@ -93,6 +93,7 @@ export function renderSidebar() {
           '<div class="px-3 pt-3 pb-1 text-[10px] font-bold text-cyan-400/80">الأنظمة الرئيسية</div>' +
           '<button data-tab="wizard" class="nav-item w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm transition text-right hover:bg-emerald-500/10 text-emerald-300"><i data-lucide="sliders-horizontal" class="w-4 h-4"></i> ضبط الإعدادات</button>' +
           '<button data-tab="portal" class="nav-item w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm transition text-right hover:bg-cyan-500/10 text-cyan-300"><i data-lucide="globe" class="w-4 h-4"></i> صفحة الدخول</button>' +
+          '<button data-tab="instant" class="nav-item w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm transition text-right hover:bg-amber-500/10 text-amber-300"><i data-lucide="zap" class="w-4 h-4"></i> الشحن الفوري والحصالة</button>' +
           '<button data-tab="userman" class="nav-item w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm transition text-right hover:bg-cyan-500/10 text-cyan-300"><i data-lucide="shield-check" class="w-4 h-4"></i> قسم اليوزر منجر</button>' +
           '<button data-tab="hotspot" class="nav-item w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm transition text-right hover:bg-purple-500/10 text-purple-300"><i data-lucide="wifi" class="w-4 h-4"></i> قسم الهوتسبوت</button>' +
 
